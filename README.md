@@ -1,5 +1,9 @@
 # ⚡ SpeedControl for Pumpkin Minecraft Server
 
+<p align="center">
+  <img src="assets/speedcontrol-icon.svg" alt="SpeedControl app icon" width="180" height="180">
+</p>
+
 [![CI](https://github.com/andreisugu/SpeedControl/actions/workflows/ci.yml/badge.svg)](https://github.com/andreisugu/SpeedControl/actions/workflows/ci.yml)
 [![Language](https://img.shields.io/badge/Language-Rust-orange.svg)](https://www.rust-lang.org/)
 [![Target](https://img.shields.io/badge/Target-WASM%20(WASI%20Preview2)-blue.svg)](https://wasi.dev/)
