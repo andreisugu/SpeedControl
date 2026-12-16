@@ -9,6 +9,7 @@
 [![Target](https://img.shields.io/badge/Target-WASM%20(WASI%20Preview2)-blue.svg)](https://wasi.dev/)
 [![Security](https://img.shields.io/badge/Security-cargo--audit%20%2F%20deny-green.svg)](https://github.com/rustsec/rustsec)
 [![License](https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-lightgrey.svg)](#license)
+[![Discord](https://img.shields.io/badge/Discord-Join_the_community-5865F2?logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
 
 `SpeedControl` is a high-performance, enterprise-grade WebAssembly (WASM) plugin written in Rust for the [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) Minecraft server. It offers server administrators fine-grained control over player movement speeds with persistent databases, configurable safety boundaries, auto-generated JSON schemas, structured telemetry, and zero-cost feature flags.
 
@@ -160,6 +161,11 @@ The business logic, attribute/multiplier mapping, persistence, and configuration
   ```
 
 ---
+
+## Community
+
+Setup questions, bug reports, and feature requests are welcome on Discord:
+**[discord.gg/hMpK3QpXKn](https://discord.gg/hMpK3QpXKn)**
 
 ## 📄 License
 
