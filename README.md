@@ -8,6 +8,8 @@
 
 `SpeedControl` is a high-performance, enterprise-grade WebAssembly (WASM) plugin written in Rust for the [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) Minecraft server. It offers server administrators fine-grained control over player movement speeds with persistent databases, configurable safety boundaries, auto-generated JSON schemas, structured telemetry, and zero-cost feature flags.
 
+> **Maintainers:** the canonical text for the Pumpkin marketplace listing is maintained in [MARKETPLACE.md](MARKETPLACE.md). Update it there, then copy it into the marketplace.
+
 ---
 
 ## ✨ Features
