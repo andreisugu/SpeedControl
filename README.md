@@ -12,8 +12,9 @@
 
 ## ✨ Features
 
-- **🌐 Unified `/speed` Command:** Centralizes flight, walk, and experimental speed control under one cohesive command branch.
-- **💾 Persistent Speed DB:** Saves custom speeds to a persistent database (`saved_speeds.json`) and seamlessly reapplies them when players join.
+- **🌐 Unified `/speed` Command:** Controls flying, walking, swimming, sneaking, mining, and living-mount speeds under one cohesive command branch, plus diagnostics (`info`), reset, clear, and config reload.
+- **🧱 Real Host Levers:** Uses `MOVEMENT_SPEED`, `SNEAKING_SPEED`, `WATER_MOVEMENT_EFFICIENCY`, and `MINING_EFFICIENCY` attribute modifiers from `pumpkin-plugin-api`; flying continues to use the flight ability. Unsupported types (`attack`, `elytra`) fail fast with an explicit message instead of faking an effect.
+- **💾 Persistent Speed DB:** Saves custom speeds to a persistent database (`saved_speeds.json`) and seamlessly reapplies them when players join. Older files with only fly/walk entries remain readable.
 - **🛡️ Fail-Fast Configuration Validation:** Automatically generates a JSON Schema (`schema.json`) in the data directory on startup. Validates the `config.json` boundaries on load and safely falls back to defaults instead of panicking.
 - **🔒 Enterprise Security & Auditing:** Audits dependencies via `cargo-deny` and `cargo-audit` to prevent license leaks (GPL copyleft block) and insecure crates.
 - **⚡ Zero-Cost Cargo Feature Flags:** Selectively compile debug logs and experimental subcommands using Rust features, keeping production binaries lightweight.
@@ -27,16 +28,37 @@ By default, administrative command roots require Minecraft **Op Level 2** (or ma
 
 | Command | Alias / Subcommand | Description | Permission Node |
 | :--- | :--- | :--- | :--- |
-| `/speed fly <multiplier> [player]` | `/flyspeed`, `/fs` | Sets flight speed multiplier (e.g., `1.5` for 150%) | `SpeedControl:command.flyspeed` |
-| `/speed walk <multiplier> [player]` | `/walkspeed`, `/ws` | Sets walking speed multiplier (e.g., `2.0` for 200%) | `SpeedControl:command.walkspeed` |
-| `/speed <type> reset [player]` | — | Resets target's flight/walk speed to vanilla | `SpeedControl:command.flyspeed`/`walkspeed` |
-| `/speed info [player]` | — | Displays active multiplier values and raw speed attributes | `SpeedControl:command.speed` |
-| `/speed clear [player]` | — | Resets target speed modifiers and deletes database entry | `SpeedControl:command.speed` |
+| `/speed fly <multiplier> [player]` | `/flyspeed`, `/fs` | Sets creative flight speed multiplier via `abilities.fly_speed` (e.g., `1.5` for 150%) | `SpeedControl:command.flyspeed` |
+| `/speed walk <multiplier> [player]` | `/walkspeed`, `/ws` | Sets walking speed multiplier via a `MOVEMENT_SPEED` modifier (e.g., `2.0` for 200%) | `SpeedControl:command.walkspeed` |
+| `/speed sneak <multiplier> [player]` | — | Sets sneaking speed multiplier via `SNEAKING_SPEED` (`0.1`–`3.33`) | `SpeedControl:command.sneakspeed` |
+| `/speed swim <multiplier> [player]` | — | Sets swimming speed multiplier via `WATER_MOVEMENT_EFFICIENCY` (`1.0`–`1.5`) | `SpeedControl:command.swimspeed` |
+| `/speed mining <multiplier> [player]` | — | Sets mining speed multiplier via additive `MINING_EFFICIENCY` bonus (`>= 1.0`) | `SpeedControl:command.miningspeed` |
+| `/speed mount <multiplier> [player]` | — | Sets mount speed multiplier on living mounts (applied on mount, cleaned on dismount) | `SpeedControl:command.mountspeed` |
+| `/speed <type> reset [player]` | — | Removes the plugin's modifier/override for that type (vanilla default) | `SpeedControl:command.<type>speed` |
+| `/speed info [player]` | — | Displays live attribute/ability values, swim efficiency, mining bonus, and mount status | `SpeedControl:command.speed` |
+| `/speed clear [player]` | — | Removes all plugin modifiers for target and deletes their database entry | `SpeedControl:command.speed` |
 | `/speed reload` | — | Hot-reloads configuration limits without restarting | `SpeedControl:command.reload` |
 | `/speed experimental` | *(with `extras` feature)* | Executes experimental speed logic sub-routines | `SpeedControl:command.speed` |
 
 > [!NOTE]
-> Vanilla default multipliers are **1.0x** (raw walk speed: `0.1`, raw fly speed: `0.05`). Supported command inputs range up to `100.0x` within API boundaries, subject to config limitations.
+> `/speed attack` and `/speed elytra` are registered in the command tree for permission compatibility, but fail fast with an explicit "not supported" message. Pumpkin core currently has no effective server/client lever for attack cooldown speed or elytra glide speed (see the table below).
+
+---
+
+## 🧭 Supported Speed Types & Mechanics
+
+| Type | Host lever | Mapping and limits | Effective on |
+| :--- | :--- | :--- | :--- |
+| **Fly** | `PlayerAbilities.fly_speed` | `raw = 0.05 × multiplier` (vanilla default `0.05`) | Java creative flight |
+| **Walk** | `MOVEMENT_SPEED` attribute, id `speedcontrol:walk` | `multiply_total` with delta `multiplier - 1.0`; player base `0.1`, so value is exactly `0.1 × multiplier`. Leaves `abilities.walk_speed` untouched. | Java (and any synced attribute consumer) |
+| **Sneak** | `SNEAKING_SPEED` attribute, id `speedcontrol:sneak` | `add` with delta `0.3 × (multiplier - 1.0)`; base `0.3`, max `1.0`, so exact linear `0.3 × multiplier` up to `3.33x`. | Java client only (Bedrock does not receive this attribute) |
+| **Swim** | `WATER_MOVEMENT_EFFICIENCY` attribute, id `speedcontrol:swim` | `add` with value `clamp((multiplier - 1.0) × 2.0, 0, 1)`; maps supported `1.0x`–`1.5x` onto efficiency `0.0`–`1.0`. | Java client only; water physics are nonlinear and saturate near `1.5x` |
+| **Mining** | `MINING_EFFICIENCY` attribute, id `speedcontrol:mining` | `add` with delta `reference_speed × (multiplier - 1.0)` (default reference `8.0`). Server-side break progress becomes `(tool_speed + delta) / tool_speed` faster; exact `multiplier` on a tool with base speed equal to the reference, tool-dependent otherwise. Requires a tool with base speed `> 1.0` and `multiplier >= 1.0`. | Java and Bedrock (server-validated block breaking) |
+| **Mount** | Vehicle `MOVEMENT_SPEED` attribute, id `speedcontrol:mount` | `multiply_total` with delta `multiplier - 1.0`, applied to the living vehicle on `EntityMountEvent` (and re-applied on join if already riding); removed on `EntityDismountEvent`, leave, clear, or reset. Preserves randomized horse/camel/etc. base speed. | Java living mob mounts (horses, donkeys, pigs, striders, camels); boats/minecarts are rejected as unsupported |
+| **Attack** | *(none)* | `ATTACK_SPEED` exists in the protocol but Pumpkin's server cooldown is hardcoded to base `4.0` and never reads the attribute; changing it makes the client indicator disagree with server damage timing. | Rejected fail-fast |
+| **Elytra** | *(none)* | Pumpkin core has no elytra glide physics and the vanilla glide path does not read `FLYING_SPEED`; no syncable attribute controls glide speed. | Rejected fail-fast |
+
+Modifiers are added/replaced/removed only by the plugin's own namespaced ids (`speedcontrol:*`); the plugin never calls `reset_attribute` or `reset_all_attributes`, so vanilla, tool, enchantment, and potion modifiers remain intact.
 
 ---
 
@@ -44,17 +66,24 @@ By default, administrative command roots require Minecraft **Op Level 2** (or ma
 
 On startup, the plugin creates its data folder (`plugins/SpeedControl`) and generates:
 
-1. **`config.json`**:
+1. **`config.json`** (version 2; version 1 files are migrated automatically with new fields set to their defaults):
    ```json
    {
-     "version": 1,
+     "version": 2,
      "max_fly_speed_multiplier": 10.0,
-     "max_walk_speed_multiplier": 10.0
+     "max_walk_speed_multiplier": 10.0,
+     "max_swim_speed_multiplier": 1.5,
+     "max_sneak_speed_multiplier": 3.33,
+     "max_mount_speed_multiplier": 10.0,
+     "max_mining_speed_multiplier": 10.0,
+     "mining_reference_speed": 8.0
    }
    ```
 2. **`schema.json`**: An auto-generated JSON Schema derived from the Rust structure, offering autocomplete validation inside modern JSON editors (like VS Code).
 
-If configuration parameters fail validation (e.g., negative caps or values exceeding physical limits), the loader logs the error and gracefully applies safe defaults to keep the server stable.
+If configuration parameters fail validation (e.g., negative caps, non-finite values, or values exceeding the allowed `0.0 < cap <= 100.0` boundary), the loader logs the error and gracefully applies safe defaults to keep the server stable. Per-type representability limits (e.g., sneaking `<= 3.33x`, swimming `1.0x`–`1.5x`, mining `>= 1.0x`) are enforced by the command executor before anything is applied.
+
+Persistent data in `saved_speeds.json` stores optional `fly_multiplier`, `walk_multiplier`, `swim_multiplier`, `sneak_multiplier`, `mount_multiplier`, and `mining_multiplier` fields per player UUID; missing fields in older files deserialize as `None` (no override).
 
 ---
 
@@ -116,7 +145,8 @@ Local coordination scripts are provided for both Windows (PowerShell) and Linux/
 
 ## 🧪 Testing & Mocking
 
-The business logic, database persistence, and configuration parsers are fully testable on standard native host architectures.
+The business logic, attribute/multiplier mapping, persistence, and configuration parsers are fully testable on standard native host architectures.
+- **Testing coverage:** Native unit tests cover the pure attribute-modifier math and representability validation (`speed_type.rs`), backward-compatible legacy JSON deserialization and persistence accessors (`persistence.rs`), configuration validation/migration/schema generation (`config.rs`), and mocked storage through `SpeedStore`.
 - **Mocking:** Uses `mockall` to generate high-fidelity mock implementations of the `SpeedStore` database trait. This allows test suites to execute without ever touching filesystems or calling Pumpkin's WASM host imports.
 - Run tests natively on your development machine:
   ```bash
