@@ -146,8 +146,8 @@ Local coordination scripts are provided for both Windows (PowerShell) and Linux/
 ## 🧪 Testing & Mocking
 
 The business logic, attribute/multiplier mapping, persistence, and configuration parsers are fully testable on standard native host architectures.
-- **Testing coverage:** Native unit tests cover the pure attribute-modifier math and representability validation (`speed_type.rs`), backward-compatible legacy JSON deserialization and persistence accessors (`persistence.rs`), configuration validation/migration/schema generation (`config.rs`), and mocked storage through `SpeedStore`.
-- **Mocking:** Uses `mockall` to generate high-fidelity mock implementations of the `SpeedStore` database trait. This allows test suites to execute without ever touching filesystems or calling Pumpkin's WASM host imports.
+- **Testing coverage:** Native unit tests cover the pure attribute-modifier math and representability validation (`speed_type.rs`), backward-compatible legacy JSON deserialization, persistence accessors, and an in-memory `SpeedStore` implementation (`persistence.rs`), plus configuration validation, migration, and schema generation (`config.rs`).
+- **No Host Imports in Tests:** The `SpeedStore` trait allows tests to exercise persistence logic without touching filesystems or calling Pumpkin's WASM host imports.
 - Run tests natively on your development machine:
   ```bash
   cargo test --target <your-native-host-triple> --all-features

@@ -47,7 +47,6 @@ pub fn uuid_key_from_parts(high: u64, low: u64) -> String {
     format!("{high:016x}{low:016x}")
 }
 
-#[cfg_attr(test, mockall::automock)]
 pub trait SpeedStore: Send + Sync {
     fn load_speeds(&self) -> Result<HashMap<String, PlayerSpeedData>, SpeedControlError>;
     fn save_speeds(
@@ -161,25 +160,39 @@ mod tests {
     }
 
     #[test]
-    fn test_mock_store() {
-        // Example of using mockall to mock the SpeedStore trait
-        let mut mock = MockSpeedStore::new();
+    fn test_in_memory_store_roundtrip() {
+        #[derive(Default)]
+        struct MemoryStore(std::sync::Mutex<HashMap<String, PlayerSpeedData>>);
 
-        mock.expect_load_speeds().times(1).returning(|| {
-            let mut map = HashMap::new();
-            map.insert(
-                "mocked-uuid".to_string(),
-                PlayerSpeedData {
-                    fly_multiplier: Some(4.0),
-                    walk_multiplier: None,
-                    ..Default::default()
-                },
-            );
-            Ok(map)
-        });
+        impl SpeedStore for MemoryStore {
+            fn load_speeds(&self) -> Result<HashMap<String, PlayerSpeedData>, SpeedControlError> {
+                Ok(self.0.lock().unwrap().clone())
+            }
 
-        let loaded = mock.load_speeds().unwrap();
-        assert_eq!(loaded.get("mocked-uuid").unwrap().fly_multiplier, Some(4.0));
+            fn save_speeds(
+                &self,
+                speeds: &HashMap<String, PlayerSpeedData>,
+            ) -> Result<(), SpeedControlError> {
+                *self.0.lock().unwrap() = speeds.clone();
+                Ok(())
+            }
+        }
+
+        let store = MemoryStore::default();
+        let mut expected = HashMap::new();
+        expected.insert(
+            "fake-uuid".to_string(),
+            PlayerSpeedData {
+                fly_multiplier: Some(4.0),
+                walk_multiplier: None,
+                ..Default::default()
+            },
+        );
+
+        store.save_speeds(&expected).unwrap();
+        let loaded = store.load_speeds().unwrap();
+        assert_eq!(loaded.get("fake-uuid").unwrap().fly_multiplier, Some(4.0));
+        assert_eq!(loaded.get("fake-uuid").unwrap().walk_multiplier, None);
     }
 
     #[test]

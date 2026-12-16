@@ -83,4 +83,4 @@ graph TD
       fn save_speeds(&self, speeds: &HashMap<String, PlayerSpeedData>) -> Result<(), SpeedControlError>;
   }
   ```
-- By depending on the `SpeedStore` trait instead of concrete JSON disk writes, you can swap `JsonPlayerSpeedStore` with a mock store (for testing) or a remote database client without changing a single line of execution logic in your commands or events.
+- By depending on the `SpeedStore` trait instead of concrete JSON disk writes, you can swap `JsonPlayerSpeedStore` with an in-memory fake store (for testing) or a remote database client without changing a single line of execution logic in your commands or events.

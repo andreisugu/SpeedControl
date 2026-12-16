@@ -1,0 +1,17 @@
+# cargo-audit configuration (used by `cargo audit` and rustsec/audit-check in CI).
+# Keep this list in sync with [advisories].ignore in deny.toml.
+[advisories]
+ignore = [
+    "RUSTSEC-2023-0089", # atomic-polyfill is unmaintained (transitive dependency of pumpkin-plugin-api)
+    # heapless 0.7.17 via pumpkin-plugin-api -> tracing-serde-structured 0.4.0
+    # (`^0.7.10` requirement has no patched compatible release; fix is >=0.9.4).
+    "RUSTSEC-2026-0574",
+    "RUSTSEC-2026-0575",
+    "RUSTSEC-2026-0576",
+    "RUSTSEC-2026-0577",
+    "RUSTSEC-2026-0578",
+    "RUSTSEC-2026-0579",
+    "RUSTSEC-2026-0580",
+    "RUSTSEC-2026-0581",
+    "RUSTSEC-2026-0582",
+]
