@@ -1,12 +1,82 @@
 use pumpkin_plugin_api::{
-    Server, TextComponent,
+    Player, Server, TextComponent,
     command_wit::{Arg, CommandError, CommandSender, ConsumedArgs, Number},
     commands::CommandHandler,
     common::NamedColor,
 };
 
 use crate::STATE;
+use crate::attribute::{self, MountStatus};
+use crate::persistence::uuid_key_from_parts;
 use crate::speed_type::SpeedType;
+
+fn unsupported_type_error(speed_type: SpeedType) -> CommandError {
+    CommandError::CommandFailed(TextComponent::text(&format!(
+        "Pumpkin's plugin API does not support {} speed modifiers yet.",
+        speed_type.name()
+    )))
+}
+
+fn resolve_targets(
+    sender: &CommandSender,
+    args: &ConsumedArgs,
+    has_target: bool,
+) -> Result<Vec<Player>, CommandError> {
+    let targets = if has_target {
+        match args.get_value("target") {
+            Arg::Players(players) => players,
+            _ => {
+                return Err(CommandError::CommandFailed(TextComponent::text(
+                    "Invalid target argument!",
+                )));
+            }
+        }
+    } else if let Some(player) = sender.as_player() {
+        vec![player]
+    } else {
+        return Err(CommandError::CommandFailed(TextComponent::text(
+            "This command must be executed by a player, or target player(s) must be specified.",
+        )));
+    };
+
+    if targets.is_empty() {
+        return Err(CommandError::CommandFailed(TextComponent::text(
+            "No target players found (players are offline or selection is empty).",
+        )));
+    }
+
+    Ok(targets)
+}
+
+fn notification_label(speed_type: SpeedType) -> &'static str {
+    match speed_type {
+        SpeedType::Fly => "flight",
+        SpeedType::Walk => "walking",
+        SpeedType::Swim => "swimming",
+        SpeedType::Sneak => "sneaking",
+        SpeedType::Mount => "mount",
+        SpeedType::Mining => "mining",
+        SpeedType::Elytra => "elytra glide",
+        SpeedType::Attack => "attack cooldown",
+    }
+}
+
+fn send_target_notification(
+    sender: &CommandSender,
+    player: &Player,
+    speed_type: SpeedType,
+    multiplier: f32,
+) {
+    if sender.get_name() != player.get_name() {
+        let target_msg = TextComponent::text(&format!(
+            "Your {} speed multiplier has been set to: {}",
+            notification_label(speed_type),
+            multiplier
+        ))
+        .color_named(NamedColor::Green);
+        player.send_system_message(target_msg, false);
+    }
+}
 
 pub struct SpeedExecutor {
     pub speed_type: SpeedType,
@@ -30,15 +100,8 @@ impl CommandHandler for SpeedExecutor {
         }
 
         // 1. Validate speed support upfront
-        match self.speed_type {
-            SpeedType::Fly | SpeedType::Walk => {}
-            other_speed => {
-                let limit_msg = TextComponent::text(&format!(
-                    "Pumpkin's plugin API does not support {} speed modifiers yet.",
-                    other_speed.name()
-                ));
-                return Err(CommandError::CommandFailed(limit_msg));
-            }
+        if !self.speed_type.is_supported() {
+            return Err(unsupported_type_error(self.speed_type));
         }
 
         // 2. Determine the multiplier value
@@ -66,64 +129,53 @@ impl CommandHandler for SpeedExecutor {
             self.is_reset
         );
 
-        // 3. Enforce safe boundaries (from config limits)
-        {
+        let (cap, mining_reference_speed) = {
             let state = STATE.lock().unwrap();
-            match self.speed_type {
-                SpeedType::Fly if multiplier > state.config.max_fly_speed_multiplier => {
-                    tracing::warn!(
-                        multiplier,
-                        limit = state.config.max_fly_speed_multiplier,
-                        "Multiplier exceeds config flying speed limit"
-                    );
-                    let err = TextComponent::text(&format!(
-                        "Multiplier exceeds the server cap of {}x for flight speed.",
-                        state.config.max_fly_speed_multiplier
-                    ));
-                    return Err(CommandError::CommandFailed(err));
-                }
-                SpeedType::Walk if multiplier > state.config.max_walk_speed_multiplier => {
-                    tracing::warn!(
-                        multiplier,
-                        limit = state.config.max_walk_speed_multiplier,
-                        "Multiplier exceeds config walking speed limit"
-                    );
-                    let err = TextComponent::text(&format!(
-                        "Multiplier exceeds the server cap of {}x for walking speed.",
-                        state.config.max_walk_speed_multiplier
-                    ));
-                    return Err(CommandError::CommandFailed(err));
-                }
-                _ => {}
-            }
+            (
+                state.config.max_multiplier(self.speed_type),
+                state.config.mining_reference_speed,
+            )
+        };
+        let Some(cap) = cap else {
+            return Err(unsupported_type_error(self.speed_type));
+        };
+
+        // 3. Enforce representable ranges and configured caps
+        if let Err(reason) = self
+            .speed_type
+            .validate_multiplier(multiplier, mining_reference_speed)
+        {
+            return Err(CommandError::CommandFailed(TextComponent::text(&reason)));
+        }
+        if multiplier > cap {
+            tracing::warn!(
+                multiplier,
+                limit = cap,
+                speed_type = self.speed_type.name(),
+                "Multiplier exceeds config speed limit"
+            );
+            let err = TextComponent::text(&format!(
+                "Multiplier exceeds the server cap of {}x for {} speed.",
+                cap,
+                self.speed_type.name()
+            ));
+            return Err(CommandError::CommandFailed(err));
         }
 
         // 4. Resolve target player(s)
-        let targets = if self.has_target {
-            let target_arg = args.get_value("target");
-            match target_arg {
-                Arg::Players(players) => players,
-                _ => {
-                    let err_msg = TextComponent::text("Invalid target argument!");
-                    return Err(CommandError::CommandFailed(err_msg));
+        let targets = resolve_targets(&sender, &args, self.has_target)?;
+
+        // Mount speed only exists on living vehicles; fail before changing any target.
+        if self.speed_type == SpeedType::Mount && !self.is_reset {
+            for player in &targets {
+                if matches!(attribute::current_mount(player), MountStatus::Unsupported) {
+                    let msg = TextComponent::text(&format!(
+                        "{} is riding a non-living mount (boat or minecart); mount speed only supports living mounts such as horses, pigs, striders, and camels.",
+                        player.get_name()
+                    ));
+                    return Err(CommandError::CommandFailed(msg));
                 }
             }
-        } else {
-            if let Some(player) = sender.as_player() {
-                vec![player]
-            } else {
-                let msg = TextComponent::text(
-                    "This command must be executed by a player, or target player(s) must be specified.",
-                );
-                return Err(CommandError::CommandFailed(msg));
-            }
-        };
-
-        if targets.is_empty() {
-            let err_msg = TextComponent::text(
-                "No target players found (players are offline or selection is empty).",
-            );
-            return Err(CommandError::CommandFailed(err_msg));
         }
 
         // Lock state to save changes to persistence db
@@ -132,21 +184,23 @@ impl CommandHandler for SpeedExecutor {
         // 5. Apply the modifications to the targets
         for player in &targets {
             let id = player.get_id();
-            let uuid_str = format!("{:016x}{:016x}", id.high, id.low);
-            let entry = state.player_speeds.entry(uuid_str.clone()).or_default();
+            let uuid_str = uuid_key_from_parts(id.high, id.low);
+            let saved_value = if self.is_reset {
+                None
+            } else {
+                Some(multiplier)
+            };
+            state
+                .player_speeds
+                .entry(uuid_str.clone())
+                .or_default()
+                .set_multiplier(self.speed_type, saved_value);
 
             match self.speed_type {
                 SpeedType::Fly => {
                     let mut abilities = player.get_abilities();
                     abilities.fly_speed = 0.05 * multiplier;
                     player.set_abilities(abilities);
-
-                    // Update database
-                    if self.is_reset {
-                        entry.fly_multiplier = None;
-                    } else {
-                        entry.fly_multiplier = Some(multiplier);
-                    }
 
                     tracing::info!(
                         player_name = player.get_name(),
@@ -155,7 +209,6 @@ impl CommandHandler for SpeedExecutor {
                         "Set player flying speed"
                     );
 
-                    // Notify sender
                     let sender_msg = TextComponent::text(&format!(
                         "Flight speed multiplier for {} set to: {} (raw speed: {})",
                         player.get_name(),
@@ -164,57 +217,104 @@ impl CommandHandler for SpeedExecutor {
                     ))
                     .color_named(NamedColor::Green);
                     sender.send_message(sender_msg);
-
-                    // Notify target
-                    if sender.get_name() != player.get_name() {
-                        let target_msg = TextComponent::text(&format!(
-                            "Your flight speed multiplier has been set to: {}",
-                            multiplier
-                        ))
-                        .color_named(NamedColor::Green);
-                        player.send_system_message(target_msg, false);
-                    }
+                    send_target_notification(&sender, player, self.speed_type, multiplier);
                 }
-                SpeedType::Walk => {
-                    let mut abilities = player.get_abilities();
-                    abilities.walk_speed = 0.1 * multiplier;
-                    player.set_abilities(abilities);
-
-                    // Update database
-                    if self.is_reset {
-                        entry.walk_multiplier = None;
+                SpeedType::Walk | SpeedType::Swim | SpeedType::Sneak | SpeedType::Mining => {
+                    let applied = if self.is_reset {
+                        attribute::clear_player(player, self.speed_type)
                     } else {
-                        entry.walk_multiplier = Some(multiplier);
+                        attribute::apply_player(
+                            player,
+                            self.speed_type,
+                            multiplier,
+                            mining_reference_speed,
+                        )
+                    };
+                    if !applied {
+                        tracing::warn!(
+                            player_name = player.get_name(),
+                            player_uuid = %uuid_str,
+                            speed_type = self.speed_type.name(),
+                            "Player has no living-entity attribute handle; modifier was not applied"
+                        );
+                    }
+
+                    let raw = attribute::player_values(player, self.speed_type)
+                        .map_or(0.0, |(value, _)| value);
+                    let label = match self.speed_type {
+                        SpeedType::Walk => "Walking",
+                        SpeedType::Swim => "Swimming",
+                        SpeedType::Sneak => "Sneaking",
+                        SpeedType::Mining => "Mining",
+                        _ => unreachable!("attribute branch only handles attribute-backed types"),
+                    };
+                    let detail = match self.speed_type {
+                        SpeedType::Walk => format!("movement speed: {raw:.4}"),
+                        SpeedType::Swim => format!("water efficiency: {raw:.2}"),
+                        SpeedType::Sneak => format!("sneaking speed: {raw:.4}"),
+                        SpeedType::Mining => format!(
+                            "efficiency bonus: +{raw:.2}, reference tool speed: {mining_reference_speed:.1}"
+                        ),
+                        _ => unreachable!("attribute branch only handles attribute-backed types"),
+                    };
+
+                    tracing::info!(
+                        player_name = player.get_name(),
+                        player_uuid = %uuid_str,
+                        multiplier,
+                        speed_type = self.speed_type.name(),
+                        raw_value = raw,
+                        "Set player attribute speed modifier"
+                    );
+
+                    let sender_msg = TextComponent::text(&format!(
+                        "{label} speed multiplier for {} set to: {multiplier} ({detail})",
+                        player.get_name()
+                    ))
+                    .color_named(NamedColor::Green);
+                    sender.send_message(sender_msg);
+                    send_target_notification(&sender, player, self.speed_type, multiplier);
+                }
+                SpeedType::Mount => {
+                    if self.is_reset {
+                        attribute::clear_current_mount(player);
+                    } else {
+                        match attribute::current_mount(player) {
+                            MountStatus::Living(living) => {
+                                attribute::apply_living(
+                                    &living,
+                                    SpeedType::Mount,
+                                    multiplier,
+                                    mining_reference_speed,
+                                );
+                            }
+                            MountStatus::None => {}
+                            MountStatus::Unsupported => {
+                                tracing::warn!(
+                                    player_name = player.get_name(),
+                                    player_uuid = %uuid_str,
+                                    "Mount modifier skipped for non-living vehicle"
+                                );
+                            }
+                        }
                     }
 
                     tracing::info!(
                         player_name = player.get_name(),
                         player_uuid = %uuid_str,
                         multiplier,
-                        "Set player walking speed"
+                        "Set player mount speed preference"
                     );
 
-                    // Notify sender
                     let sender_msg = TextComponent::text(&format!(
-                        "Walking speed multiplier for {} set to: {} (raw speed: {})",
-                        player.get_name(),
-                        multiplier,
-                        abilities.walk_speed
+                        "Mount speed multiplier for {} set to: {multiplier}",
+                        player.get_name()
                     ))
                     .color_named(NamedColor::Green);
                     sender.send_message(sender_msg);
-
-                    // Notify target
-                    if sender.get_name() != player.get_name() {
-                        let target_msg = TextComponent::text(&format!(
-                            "Your walking speed multiplier has been set to: {}",
-                            multiplier
-                        ))
-                        .color_named(NamedColor::Green);
-                        player.send_system_message(target_msg, false);
-                    }
+                    send_target_notification(&sender, player, self.speed_type, multiplier);
                 }
-                _ => unreachable!(),
+                SpeedType::Attack | SpeedType::Elytra => unreachable!("unsupported types rejected"),
             }
         }
 
@@ -237,6 +337,14 @@ pub struct InfoExecutor {
     pub has_target: bool,
 }
 
+impl InfoExecutor {
+    fn send_line(sender: &CommandSender, label: &str, detail: &str) {
+        let msg =
+            TextComponent::text(&format!("  {label}: {detail}")).color_named(NamedColor::Yellow);
+        sender.send_message(msg);
+    }
+}
+
 impl CommandHandler for InfoExecutor {
     async fn handle(
         &self,
@@ -244,55 +352,101 @@ impl CommandHandler for InfoExecutor {
         _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
-        let targets = if self.has_target {
-            let target_arg = args.get_value("target");
-            match target_arg {
-                Arg::Players(players) => players,
-                _ => {
-                    return Err(CommandError::CommandFailed(TextComponent::text(
-                        "Invalid target argument!",
-                    )));
-                }
-            }
-        } else {
-            if let Some(player) = sender.as_player() {
-                vec![player]
-            } else {
-                return Err(CommandError::CommandFailed(TextComponent::text(
-                    "This command must be executed by a player, or target player(s) must be specified.",
-                )));
-            }
-        };
-
-        if targets.is_empty() {
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                "No target players found (players are offline or selection is empty).",
-            )));
-        }
+        let targets = resolve_targets(&sender, &args, self.has_target)?;
+        let mining_reference_speed = STATE.lock().unwrap().config.mining_reference_speed;
 
         for player in &targets {
             let abilities = player.get_abilities();
             let fly_mult = abilities.fly_speed / 0.05;
-            let walk_mult = abilities.walk_speed / 0.1;
 
             let header =
                 TextComponent::text(&format!("--- Speed status for {} ---", player.get_name()))
                     .color_named(NamedColor::Gold);
             sender.send_message(header);
 
-            let walk_msg = TextComponent::text(&format!(
-                "  Walking Speed: {:.2}x (raw: {:.4})",
-                walk_mult, abilities.walk_speed
-            ))
-            .color_named(NamedColor::Yellow);
-            sender.send_message(walk_msg);
+            Self::send_line(
+                &sender,
+                "Flight Speed",
+                &format!("{fly_mult:.2}x (raw: {:.4})", abilities.fly_speed),
+            );
 
-            let fly_msg = TextComponent::text(&format!(
-                "  Flying Speed: {:.2}x (raw: {:.4})",
-                fly_mult, abilities.fly_speed
-            ))
-            .color_named(NamedColor::Yellow);
-            sender.send_message(fly_msg);
+            match attribute::player_values(player, SpeedType::Walk) {
+                Some((value, base)) => {
+                    let multiplier = if base > 0.0 { value / base } else { 1.0 };
+                    Self::send_line(
+                        &sender,
+                        "Walking Speed",
+                        &format!("{multiplier:.2}x (raw: {value:.4})"),
+                    );
+                }
+                None => Self::send_line(&sender, "Walking Speed", "unavailable"),
+            }
+
+            match attribute::player_values(player, SpeedType::Swim) {
+                Some((efficiency, _)) => {
+                    let approx = 1.0 + efficiency * 0.5;
+                    Self::send_line(
+                        &sender,
+                        "Swimming Efficiency",
+                        &format!(
+                            "{efficiency:.2} (~{approx:.2}x; range 1.0x-1.5x, raw: {efficiency:.4})"
+                        ),
+                    );
+                }
+                None => Self::send_line(&sender, "Swimming Efficiency", "unavailable"),
+            }
+
+            match attribute::player_values(player, SpeedType::Sneak) {
+                Some((value, base)) => {
+                    let multiplier = if base > 0.0 { value / base } else { 1.0 };
+                    Self::send_line(
+                        &sender,
+                        "Sneaking Speed",
+                        &format!("{multiplier:.2}x (raw: {value:.4})"),
+                    );
+                }
+                None => Self::send_line(&sender, "Sneaking Speed", "unavailable"),
+            }
+
+            match attribute::player_values(player, SpeedType::Mining) {
+                Some((efficiency, _)) => Self::send_line(
+                    &sender,
+                    "Mining Efficiency",
+                    &format!(
+                        "+{efficiency:.2} tool speed (reference speed: {mining_reference_speed:.1})"
+                    ),
+                ),
+                None => Self::send_line(&sender, "Mining Efficiency", "unavailable"),
+            }
+
+            match attribute::current_mount(player) {
+                MountStatus::None => {
+                    Self::send_line(&sender, "Mount Speed", "not riding");
+                }
+                MountStatus::Unsupported => {
+                    Self::send_line(
+                        &sender,
+                        "Mount Speed",
+                        "unsupported non-living mount (boat/minecart)",
+                    );
+                }
+                MountStatus::Living(living) => {
+                    match attribute::living_values(&living, SpeedType::Mount) {
+                        Some((value, base)) if base > 0.0 => {
+                            let multiplier = value / base;
+                            Self::send_line(
+                                &sender,
+                                "Mount Speed",
+                                &format!("{multiplier:.2}x (raw: {value:.4})"),
+                            );
+                        }
+                        Some((value, _)) => {
+                            Self::send_line(&sender, "Mount Speed", &format!("raw: {value:.4}"));
+                        }
+                        None => Self::send_line(&sender, "Mount Speed", "unavailable"),
+                    }
+                }
+            }
         }
 
         Ok(targets.len() as i32)
@@ -310,46 +464,30 @@ impl CommandHandler for ClearExecutor {
         _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
-        let targets = if self.has_target {
-            let target_arg = args.get_value("target");
-            match target_arg {
-                Arg::Players(players) => players,
-                _ => {
-                    return Err(CommandError::CommandFailed(TextComponent::text(
-                        "Invalid target argument!",
-                    )));
-                }
-            }
-        } else {
-            if let Some(player) = sender.as_player() {
-                vec![player]
-            } else {
-                return Err(CommandError::CommandFailed(TextComponent::text(
-                    "This command must be executed by a player, or target player(s) must be specified.",
-                )));
-            }
-        };
-
-        if targets.is_empty() {
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                "No target players found (players are offline or selection is empty).",
-            )));
-        }
-
+        let targets = resolve_targets(&sender, &args, self.has_target)?;
         let mut state = STATE.lock().unwrap();
 
         for player in &targets {
             let id = player.get_id();
-            let uuid_str = format!("{:016x}{:016x}", id.high, id.low);
+            let uuid_str = uuid_key_from_parts(id.high, id.low);
 
             // Clear persistence
             state.player_speeds.remove(&uuid_str);
 
-            // Reset abilities
+            // Reset flight abilities (walking is backed by an attribute now; leave
+            // abilities.walk_speed untouched) and remove only our attribute modifiers.
             let mut abilities = player.get_abilities();
             abilities.fly_speed = 0.05;
-            abilities.walk_speed = 0.1;
             player.set_abilities(abilities);
+            for speed_type in [
+                SpeedType::Walk,
+                SpeedType::Swim,
+                SpeedType::Sneak,
+                SpeedType::Mining,
+            ] {
+                attribute::clear_player(player, speed_type);
+            }
+            attribute::clear_current_mount(player);
 
             tracing::info!(
                 player_name = player.get_name(),

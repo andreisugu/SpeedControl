@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+pub mod attribute;
 pub mod commands;
 pub mod config;
 pub mod errors;
@@ -13,7 +14,9 @@ pub mod speed_type;
 use config::PluginConfig;
 use errors::SpeedControlError;
 use persistence::{JsonPlayerSpeedStore, PlayerSpeedData, SpeedStore};
-use pumpkin_plugin_api::events::{EventPriority, PlayerJoinEvent};
+use pumpkin_plugin_api::events::{
+    EntityDismountEvent, EntityMountEvent, EventPriority, PlayerJoinEvent, PlayerLeaveEvent,
+};
 use pumpkin_plugin_api::permission::{Permission, PermissionDefault, PermissionLevel};
 use pumpkin_plugin_api::{
     Context, Plugin, PluginMetadata,
@@ -138,6 +141,23 @@ impl Plugin for SpeedPlugin {
         // Register player join handler
         let _ = context.register_event_handler::<PlayerJoinEvent, _>(
             events::PlayerJoinHandler,
+            EventPriority::Normal,
+            false,
+        );
+
+        // Register mount lifecycle handlers so living mounts keep the stored modifier
+        let _ = context.register_event_handler::<EntityMountEvent, _>(
+            events::MountHandler,
+            EventPriority::Normal,
+            false,
+        );
+        let _ = context.register_event_handler::<EntityDismountEvent, _>(
+            events::DismountHandler,
+            EventPriority::Normal,
+            false,
+        );
+        let _ = context.register_event_handler::<PlayerLeaveEvent, _>(
+            events::PlayerLeaveHandler,
             EventPriority::Normal,
             false,
         );
