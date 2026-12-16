@@ -13,7 +13,7 @@ pub mod speed_type;
 use config::PluginConfig;
 use errors::SpeedControlError;
 use persistence::{JsonPlayerSpeedStore, PlayerSpeedData, SpeedStore};
-use pumpkin_plugin_api::events::EventPriority;
+use pumpkin_plugin_api::events::{EventPriority, PlayerJoinEvent};
 use pumpkin_plugin_api::permission::{Permission, PermissionDefault, PermissionLevel};
 use pumpkin_plugin_api::{
     Context, Plugin, PluginMetadata,
@@ -122,7 +122,7 @@ impl Plugin for SpeedPlugin {
         }
     }
 
-    fn on_load(&mut self, context: Context) -> pumpkin_plugin_api::Result<()> {
+    async fn on_load(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
         let folder = context.get_data_folder();
         tracing::info!("SpeedControl Plugin loading... Data folder: '{}'", folder);
 
@@ -136,7 +136,11 @@ impl Plugin for SpeedPlugin {
         }
 
         // Register player join handler
-        context.register_event_handler(events::PlayerJoinHandler, EventPriority::Normal, false)?;
+        let _ = context.register_event_handler::<PlayerJoinEvent, _>(
+            events::PlayerJoinHandler,
+            EventPriority::Normal,
+            false,
+        );
 
         // 1. Register Permissions
         let permissions = vec![
@@ -190,7 +194,7 @@ impl Plugin for SpeedPlugin {
         use speed_type::SpeedType;
 
         // Unified /speed Command
-        let speed_cmd = Command::new(
+        let mut speed_cmd = Command::new(
             &["speed".to_string(), "spd".to_string()],
             "Modify various speed multipliers",
         );
@@ -223,7 +227,7 @@ impl Plugin for SpeedPlugin {
                     has_target: true,
                     is_reset: true,
                 });
-            reset_node.then(reset_target_node);
+            let reset_node = reset_node.then(reset_target_node);
 
             // /speed <type> <multiplier>
             let mult_node =
@@ -241,11 +245,10 @@ impl Plugin for SpeedPlugin {
                     has_target: true,
                     is_reset: false,
                 });
-            mult_node.then(mult_target_node);
+            let mult_node = mult_node.then(mult_target_node);
 
-            type_node.then(reset_node);
-            type_node.then(mult_node);
-            speed_cmd.then(type_node);
+            let type_node = type_node.then(reset_node).then(mult_node);
+            speed_cmd = speed_cmd.then(type_node);
         }
 
         // /speed info
@@ -253,29 +256,31 @@ impl Plugin for SpeedPlugin {
         // /speed info <target>
         let info_target_node = CommandNode::argument("target", &ArgumentType::Players)
             .execute(InfoExecutor { has_target: true });
-        info_node.then(info_target_node);
-        speed_cmd.then(info_node);
+        let info_node = info_node.then(info_target_node);
+        speed_cmd = speed_cmd.then(info_node);
 
         // /speed clear
         let clear_node = CommandNode::literal("clear").execute(ClearExecutor { has_target: false });
         // /speed clear <target>
         let clear_target_node = CommandNode::argument("target", &ArgumentType::Players)
             .execute(ClearExecutor { has_target: true });
-        clear_node.then(clear_target_node);
-        speed_cmd.then(clear_node);
+        let clear_node = clear_node.then(clear_target_node);
+        speed_cmd = speed_cmd.then(clear_node);
 
         // /speed reload
         let reload_node = CommandNode::literal("reload").execute(ReloadExecutor);
-        speed_cmd.then(reload_node);
+        speed_cmd = speed_cmd.then(reload_node);
 
         #[cfg(feature = "extras")]
         {
             let experimental_node =
                 CommandNode::literal("experimental").execute(commands::ExperimentalExecutor);
-            speed_cmd.then(experimental_node);
+            speed_cmd = speed_cmd.then(experimental_node);
         }
 
-        context.register_command(speed_cmd, "SpeedControl:command.speed");
+        context
+            .register_command(speed_cmd, "SpeedControl:command.speed".to_string())
+            .await;
 
         // Fly Speed Command (Legacy / Alias support)
         let fly_legacy = Command::new(
@@ -293,7 +298,7 @@ impl Plugin for SpeedPlugin {
                 has_target: true,
                 is_reset: true,
             });
-        fly_reset.then(fly_reset_target);
+        let fly_reset = fly_reset.then(fly_reset_target);
 
         let fly_mult =
             CommandNode::argument("multiplier", &ArgumentType::Float((Some(0.0), Some(100.0))))
@@ -308,10 +313,11 @@ impl Plugin for SpeedPlugin {
                 has_target: true,
                 is_reset: false,
             });
-        fly_mult.then(fly_mult_target);
-        fly_legacy.then(fly_reset);
-        fly_legacy.then(fly_mult);
-        context.register_command(fly_legacy, "SpeedControl:command.flyspeed");
+        let fly_mult = fly_mult.then(fly_mult_target);
+        let fly_legacy = fly_legacy.then(fly_reset).then(fly_mult);
+        context
+            .register_command(fly_legacy, "SpeedControl:command.flyspeed".to_string())
+            .await;
 
         // Walk Speed Command (Legacy / Alias support)
         let walk_legacy = Command::new(
@@ -329,7 +335,7 @@ impl Plugin for SpeedPlugin {
                 has_target: true,
                 is_reset: true,
             });
-        walk_reset.then(walk_reset_target);
+        let walk_reset = walk_reset.then(walk_reset_target);
 
         let walk_mult =
             CommandNode::argument("multiplier", &ArgumentType::Float((Some(0.0), Some(100.0))))
@@ -344,15 +350,16 @@ impl Plugin for SpeedPlugin {
                 has_target: true,
                 is_reset: false,
             });
-        walk_mult.then(walk_mult_target);
-        walk_legacy.then(walk_reset);
-        walk_legacy.then(walk_mult);
-        context.register_command(walk_legacy, "SpeedControl:command.walkspeed");
+        let walk_mult = walk_mult.then(walk_mult_target);
+        let walk_legacy = walk_legacy.then(walk_reset).then(walk_mult);
+        context
+            .register_command(walk_legacy, "SpeedControl:command.walkspeed".to_string())
+            .await;
 
         Ok(())
     }
 
-    fn on_unload(&mut self, _context: Context) -> pumpkin_plugin_api::Result<()> {
+    async fn on_unload(&self, _context: Context) -> pumpkin_plugin_api::Result<()> {
         tracing::info!("SpeedControl Plugin unloaded.");
         Ok(())
     }

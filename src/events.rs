@@ -1,15 +1,14 @@
 use crate::STATE;
 use pumpkin_plugin_api::Server;
-use pumpkin_plugin_api::events::{EventData, EventHandler, PlayerJoinEvent};
+use pumpkin_plugin_api::events::{EventHandler, EventRef, PlayerJoinEvent};
 
 pub struct PlayerJoinHandler;
 
 impl EventHandler<PlayerJoinEvent> for PlayerJoinHandler {
-    fn handle(
-        &self,
-        _server: Server,
-        data: EventData<PlayerJoinEvent>,
-    ) -> EventData<PlayerJoinEvent> {
+    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerJoinEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         let player = &data.player;
         let id = player.get_id();
         let uuid_str = format!("{:016x}{:016x}", id.high, id.low);
@@ -43,7 +42,5 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoinHandler {
                 );
             }
         }
-
-        data
     }
 }

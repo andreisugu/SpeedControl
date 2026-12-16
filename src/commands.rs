@@ -1,8 +1,8 @@
 use pumpkin_plugin_api::{
-    Server,
+    Server, TextComponent,
     command_wit::{Arg, CommandError, CommandSender, ConsumedArgs, Number},
     commands::CommandHandler,
-    text::{NamedColor, TextComponent},
+    common::NamedColor,
 };
 
 use crate::STATE;
@@ -15,14 +15,17 @@ pub struct SpeedExecutor {
 }
 
 impl CommandHandler for SpeedExecutor {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
-        server: Server,
+        _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         // 0. Check permission
-        if !sender.has_permission(&server, self.speed_type.permission_node()) {
+        if !sender
+            .has_permission(self.speed_type.permission_node().to_string())
+            .await
+        {
             return Err(CommandError::PermissionDenied);
         }
 
@@ -158,17 +161,17 @@ impl CommandHandler for SpeedExecutor {
                         player.get_name(),
                         multiplier,
                         abilities.fly_speed
-                    ));
-                    sender_msg.color_named(NamedColor::Green);
-                    let _ = sender.send_message(sender_msg);
+                    ))
+                    .color_named(NamedColor::Green);
+                    sender.send_message(sender_msg);
 
                     // Notify target
                     if sender.get_name() != player.get_name() {
                         let target_msg = TextComponent::text(&format!(
                             "Your flight speed multiplier has been set to: {}",
                             multiplier
-                        ));
-                        target_msg.color_named(NamedColor::Green);
+                        ))
+                        .color_named(NamedColor::Green);
                         player.send_system_message(target_msg, false);
                     }
                 }
@@ -197,17 +200,17 @@ impl CommandHandler for SpeedExecutor {
                         player.get_name(),
                         multiplier,
                         abilities.walk_speed
-                    ));
-                    sender_msg.color_named(NamedColor::Green);
-                    let _ = sender.send_message(sender_msg);
+                    ))
+                    .color_named(NamedColor::Green);
+                    sender.send_message(sender_msg);
 
                     // Notify target
                     if sender.get_name() != player.get_name() {
                         let target_msg = TextComponent::text(&format!(
                             "Your walking speed multiplier has been set to: {}",
                             multiplier
-                        ));
-                        target_msg.color_named(NamedColor::Green);
+                        ))
+                        .color_named(NamedColor::Green);
                         player.send_system_message(target_msg, false);
                     }
                 }
@@ -235,7 +238,7 @@ pub struct InfoExecutor {
 }
 
 impl CommandHandler for InfoExecutor {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -273,23 +276,23 @@ impl CommandHandler for InfoExecutor {
             let walk_mult = abilities.walk_speed / 0.1;
 
             let header =
-                TextComponent::text(&format!("--- Speed status for {} ---", player.get_name()));
-            header.color_named(NamedColor::Gold);
-            let _ = sender.send_message(header);
+                TextComponent::text(&format!("--- Speed status for {} ---", player.get_name()))
+                    .color_named(NamedColor::Gold);
+            sender.send_message(header);
 
             let walk_msg = TextComponent::text(&format!(
                 "  Walking Speed: {:.2}x (raw: {:.4})",
                 walk_mult, abilities.walk_speed
-            ));
-            walk_msg.color_named(NamedColor::Yellow);
-            let _ = sender.send_message(walk_msg);
+            ))
+            .color_named(NamedColor::Yellow);
+            sender.send_message(walk_msg);
 
             let fly_msg = TextComponent::text(&format!(
                 "  Flying Speed: {:.2}x (raw: {:.4})",
                 fly_mult, abilities.fly_speed
-            ));
-            fly_msg.color_named(NamedColor::Yellow);
-            let _ = sender.send_message(fly_msg);
+            ))
+            .color_named(NamedColor::Yellow);
+            sender.send_message(fly_msg);
         }
 
         Ok(targets.len() as i32)
@@ -301,7 +304,7 @@ pub struct ClearExecutor {
 }
 
 impl CommandHandler for ClearExecutor {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -358,15 +361,15 @@ impl CommandHandler for ClearExecutor {
             let sender_msg = TextComponent::text(&format!(
                 "Cleared all speed modifiers for {}",
                 player.get_name()
-            ));
-            sender_msg.color_named(NamedColor::Green);
-            let _ = sender.send_message(sender_msg);
+            ))
+            .color_named(NamedColor::Green);
+            sender.send_message(sender_msg);
 
             if sender.get_name() != player.get_name() {
                 let target_msg = TextComponent::text(
                     "Your speed modifiers have been cleared and reset to defaults.",
-                );
-                target_msg.color_named(NamedColor::Green);
+                )
+                .color_named(NamedColor::Green);
                 player.send_system_message(target_msg, false);
             }
         }
@@ -388,13 +391,16 @@ impl CommandHandler for ClearExecutor {
 pub struct ReloadExecutor;
 
 impl CommandHandler for ReloadExecutor {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
-        server: Server,
+        _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
-        if !sender.has_permission(&server, "SpeedControl:command.reload") {
+        if !sender
+            .has_permission("SpeedControl:command.reload".to_string())
+            .await
+        {
             return Err(CommandError::PermissionDenied);
         }
 
@@ -403,9 +409,9 @@ impl CommandHandler for ReloadExecutor {
 
         tracing::info!("Plugin configuration hot-reloaded by administrator");
 
-        let msg = TextComponent::text("Plugin configuration reloaded successfully.");
-        msg.color_named(NamedColor::Green);
-        let _ = sender.send_message(msg);
+        let msg = TextComponent::text("Plugin configuration reloaded successfully.")
+            .color_named(NamedColor::Green);
+        sender.send_message(msg);
 
         Ok(1)
     }
@@ -416,16 +422,16 @@ pub struct ExperimentalExecutor;
 
 #[cfg(feature = "extras")]
 impl CommandHandler for ExperimentalExecutor {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         let msg =
-            TextComponent::text("Running in experimental mode! Speed multipliers are augmented.");
-        msg.color_named(NamedColor::LightPurple);
-        let _ = sender.send_message(msg);
+            TextComponent::text("Running in experimental mode! Speed multipliers are augmented.")
+                .color_named(NamedColor::LightPurple);
+        sender.send_message(msg);
         Ok(1)
     }
 }
