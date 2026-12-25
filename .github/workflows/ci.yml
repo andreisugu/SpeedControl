@@ -37,6 +37,10 @@ jobs:
 
       - name: Cargo Deny Check
         uses: EmbarkStudios/cargo-deny-action@v2
+        env:
+          # The action container's Rust toolchain predates the wasm32-wasip3 target;
+          # cargo metadata would fail resolving .cargo/config.toml's build.target.
+          CARGO_BUILD_TARGET: x86_64-unknown-linux-gnu
         with:
           command: check
           arguments: --all-features
