@@ -9,10 +9,12 @@ This guide documents the development, compilation, and troubleshooting workflow 
 A unified build and deployment script `build.ps1` is provided in the project root to automate cleaning, compiling, deploying, and pre-approving permissions.
 
 ### Prerequisites
-Ensure the `wasm32-wasip2` target is installed:
+Ensure the `wasm32-wasip3` target is installed:
 ```bash
-rustup target add wasm32-wasip2
+rustup target add wasm32-wasip3
 ```
+
+> **Important:** SpeedControl targets `wasm32-wasip3`. Components built for `wasm32-wasip2` with current Rust toolchains import newer `wasi:io/poll@0.2.x` versions than Pumpkin 0.3.0's Wasmtime linker provides, causing `Plugin was built against a different iteration of the API` errors at startup. `scripts/smoke-test.sh` verifies the built WASM against a real pinned Pumpkin release.
 
 ### Standard Build & Deploy (Release)
 To compile a release build, deploy it to the Minecraft server's plugins directory, and pre-approve permissions:

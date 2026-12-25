@@ -8,7 +8,7 @@
 
 ## 🟢 Critical State & Supported Features
 
-SpeedControl v0.2.0 implements **real host levers** for every supported speed type. No cosmetic-only FOV scaling and no silent no-ops.
+SpeedControl v0.2.1 implements **real host levers** for every supported speed type. No cosmetic-only FOV scaling and no silent no-ops.
 
 > 🛩️ **Fully Working:** Flight, walking, swimming, sneaking, mining, and living-mount speed control, plus persistent saves, database purging, administrative info lookups, and configuration hot-reloading.
 >
@@ -97,7 +97,7 @@ Persistent data in `saved_speeds.json` stores optional multipliers per player UU
 ## 🧩 Compatibility
 
 - **Plugin API:** `pumpkin-plugin-api 0.3.0+26.4-26.70` (WIT `pumpkin:plugin@0.2.1`)
-- **Build target:** `wasm32-wasip2`
+- **Build target:** `wasm32-wasip3`
 - **Server:** Pumpkin Minecraft server
 
 ---

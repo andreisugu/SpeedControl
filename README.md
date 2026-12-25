@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/andreisugu/SpeedControl/actions/workflows/ci.yml/badge.svg)](https://github.com/andreisugu/SpeedControl/actions/workflows/ci.yml)
 [![Language](https://img.shields.io/badge/Language-Rust-orange.svg)](https://www.rust-lang.org/)
-[![Target](https://img.shields.io/badge/Target-WASM%20(WASI%20Preview2)-blue.svg)](https://wasi.dev/)
+[![Target](https://img.shields.io/badge/Target-WASM%20(WASI%200.3)-blue.svg)](https://wasi.dev/)
 [![Security](https://img.shields.io/badge/Security-cargo--audit%20%2F%20deny-green.svg)](https://github.com/rustsec/rustsec)
 [![License](https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-lightgrey.svg)](#license)
 [![Discord](https://img.shields.io/badge/Discord-Join_the_community-5865F2?logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
@@ -155,6 +155,7 @@ Local coordination scripts are provided for both Windows (PowerShell) and Linux/
 The business logic, attribute/multiplier mapping, persistence, and configuration parsers are fully testable on standard native host architectures.
 - **Testing coverage:** Native unit tests cover the pure attribute-modifier math and representability validation (`speed_type.rs`), backward-compatible legacy JSON deserialization, persistence accessors, and an in-memory `SpeedStore` implementation (`persistence.rs`), plus configuration validation, migration, and schema generation (`config.rs`).
 - **No Host Imports in Tests:** The `SpeedStore` trait allows tests to exercise persistence logic without touching filesystems or calling Pumpkin's WASM host imports.
+- **Real Host Smoke Test:** `scripts/smoke-test.sh target/wasm32-wasip3/release/SpeedControl.wasm` boots a pinned real Pumpkin release with the built plugin and verifies that it loads and generates its config/schema. CI runs this for build and release artifacts so native tests cannot hide a WASI linker mismatch.
 - Run tests natively on your development machine:
   ```bash
   cargo test --target <your-native-host-triple> --all-features

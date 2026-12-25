@@ -158,7 +158,7 @@ cargo build "${BUILD_FLAGS[@]}" "${FEATURE_FLAGS[@]}"
 
 # 6. Find compiled WASM
 WASM_NAME="SpeedControl.wasm"
-WASM_PATH="target/wasm32-wasip2/$PROFILE/$WASM_NAME"
+WASM_PATH="target/wasm32-wasip3/$PROFILE/$WASM_NAME"
 
 if [ ! -f "$WASM_PATH" ]; then
     echo -e "\033[0;31mError: Compiled WASM not found at $WASM_PATH\033[0m"

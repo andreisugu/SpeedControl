@@ -189,7 +189,7 @@ if ($LASTEXITCODE -ne 0) {
 
 # 4. Find the compiled WASM
 $wasmName = "SpeedControl.wasm"
-$wasmPath = "target/wasm32-wasip2/$profile/$wasmName"
+$wasmPath = "target/wasm32-wasip3/$profile/$wasmName"
 
 if (-not (Test-Path $wasmPath)) {
     Write-Error "Compiled WASM not found at $wasmPath"
