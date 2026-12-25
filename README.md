@@ -26,6 +26,7 @@
 - **🔒 Enterprise Security & Auditing:** Audits dependencies via `cargo-deny` and `cargo-audit` to prevent license leaks (GPL copyleft block) and insecure crates.
 - **⚡ Zero-Cost Cargo Feature Flags:** Selectively compile debug logs and experimental subcommands using Rust features, keeping production binaries lightweight.
 - **🤖 Modern CI/CD Workflow:** Automatically compiles, formats, and executes unit tests natively across Linux & Windows on every pull request, and publishes production artifacts to GitHub Releases on version tags (`v*`).
+- **🔭 Upstream Watch:** A daily scheduled workflow opens labeled issues when Pumpkin bumps the `pumpkin:plugin` WIT API (`upstream-plugin-api`) or publishes a new host release (`upstream-release`) worth smoke-testing.
 
 ---
 

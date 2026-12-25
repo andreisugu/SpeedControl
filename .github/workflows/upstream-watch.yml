@@ -1,0 +1,24 @@
+name: Upstream Pumpkin Watch
+
+on:
+  schedule:
+    # Daily check for plugin API bumps and new Pumpkin releases.
+    - cron: '17 13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    name: Check Pumpkin Plugin API & Releases
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Check upstream plugin API and releases
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/check-upstream.py
