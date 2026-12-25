@@ -90,7 +90,22 @@ Pumpkin will also save approvals under `plugins/permission_cache/loaded/<sha256>
 
 ---
 
-## 4. Useful Server Management Commands
+## 4. Release Publishing
+
+Pushing a `v*` tag runs the release job in `.github/workflows/ci.yml`:
+
+1. Builds the `wasm32-wasip3` plugin and runs the real Pumpkin host smoke test.
+2. Generates release notes from commits since the previous tag and a Market metadata file from `MARKETPLACE.md` (stripping the maintainer-only callout).
+3. Uploads `SpeedControl.wasm` and `permission_cache.json` to the GitHub release.
+4. Publishes the WASM, version, and release notes to Pumpkin Market listing `8Rpj0azr` via the pinned `damienmillet/pumpkinmc-market-action` action, then syncs the en-US listing description from `MARKETPLACE.md`.
+   - Requires the repository Actions secret `PUMPKIN_MARKET_TOKEN` (the release-scoped token from `~/.config/chaonius/pumpkin-market-release.token`).
+   - The action is idempotent: retrying a release run skips an already-published version.
+
+The release pipeline uses `plugins:read`, `plugins:update`, and `plugins:versions:upload` on the release key; the read-only and community tokens are not used by CI.
+
+---
+
+## 5. Useful Server Management Commands
 
 When the server is running, administrators can manage plugins using the following subcommands:
 

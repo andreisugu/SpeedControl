@@ -13,7 +13,7 @@
 
 `SpeedControl` is a high-performance, enterprise-grade WebAssembly (WASM) plugin written in Rust for the [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) Minecraft server. It offers server administrators fine-grained control over player movement speeds with persistent databases, configurable safety boundaries, auto-generated JSON schemas, structured telemetry, and zero-cost feature flags.
 
-> **Maintainers:** the canonical text for the Pumpkin marketplace listing is maintained in [MARKETPLACE.md](MARKETPLACE.md). Update it there, then copy it into the marketplace.
+> **Maintainers:** the canonical text for the Pumpkin marketplace listing is maintained in [MARKETPLACE.md](MARKETPLACE.md). The release workflow syncs it to the Market listing automatically on each `v*` tag.
 
 ---
 
@@ -27,6 +27,7 @@
 - **⚡ Zero-Cost Cargo Feature Flags:** Selectively compile debug logs and experimental subcommands using Rust features, keeping production binaries lightweight.
 - **🤖 Modern CI/CD Workflow:** Automatically compiles, formats, and executes unit tests natively across Linux & Windows on every pull request, and publishes production artifacts to GitHub Releases on version tags (`v*`).
 - **🔭 Upstream Watch:** A daily scheduled workflow opens labeled issues when Pumpkin bumps the `pumpkin:plugin` WIT API (`upstream-plugin-api`) or publishes a new host release (`upstream-release`) worth smoke-testing.
+- **🛒 Automatic Pumpkin Market Publishing:** On `v*` tag releases, CI uploads the verified WASM, release notes, and synced `MARKETPLACE.md` description to the Market listing via the release-scoped `PUMPKIN_MARKET_TOKEN` Actions secret.
 
 ---
 

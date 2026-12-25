@@ -105,6 +105,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags needed for release notes / compare link
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -116,6 +118,44 @@ jobs:
 
       - name: Smoke Test Plugin Against Pumpkin
         run: scripts/smoke-test.sh target/wasm32-wasip3/release/SpeedControl.wasm
+
+      - name: Prepare Release Metadata
+        id: release_metadata
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          previous_tag="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            echo "## SpeedControl v${version}"
+            echo
+            if [ -n "$previous_tag" ]; then
+              echo "Changes since ${previous_tag}:"
+              echo
+              git log --reverse --no-merges --pretty=format:'- %s' "${previous_tag}..HEAD"
+              echo
+              echo
+              echo "**Full changelog:** https://github.com/${GITHUB_REPOSITORY}/compare/${previous_tag}...${GITHUB_REF_NAME}"
+            else
+              echo "Initial release."
+            fi
+          } > "$notes"
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
+
+          # Keep the Market listing description in sync with the canonical MARKETPLACE.md,
+          # stripping the maintainer-only callout from the public listing copy.
+          python3 - <<'PY'
+          import json, re
+          from pathlib import Path
+          text = Path('MARKETPLACE.md').read_text(encoding='utf-8')
+          lines = [line for line in text.splitlines() if not line.startswith('> **Marketplace listing copy:**')]
+          description = re.sub(r'\n{3,}', '\n\n', '\n'.join(lines)).strip()
+          Path('market-metadata.json').write_text(
+              json.dumps({'translatedDescriptions': {'en-US': description}}, indent=2) + '\n',
+              encoding='utf-8',
+          )
+          PY
 
       - name: Generate permission_cache.json
         run: |
@@ -139,11 +179,23 @@ jobs:
       - name: Upload Release Assets
         uses: softprops/action-gh-release@v2
         with:
+          body_path: ${{ steps.release_metadata.outputs.notes }}
           files: |
             target/wasm32-wasip3/release/SpeedControl.wasm
             permission_cache.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish to Pumpkin Market
+        uses: damienmillet/pumpkinmc-market-action@0b01dcc9def544800faa0cb864083f31b8b132a7
+        with:
+          plugin-id: 8Rpj0azr
+          version: ${{ steps.release_metadata.outputs.version }}
+          wasm-file: target/wasm32-wasip3/release/SpeedControl.wasm
+          track: stable
+          release-notes-file: ${{ steps.release_metadata.outputs.notes }}
+          metadata-file: market-metadata.json
+          api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
 
   nightly:
     name: Build & Release Nightly

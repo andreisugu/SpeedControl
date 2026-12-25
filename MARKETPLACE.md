@@ -2,7 +2,7 @@
 
 **SpeedControl** is a high-performance, enterprise-grade movement modifier built specifically for the Pumpkin Minecraft server architecture. Written in Rust and compiled to WebAssembly (WASM), it gives administrators granular control over player movement speeds with a near-zero memory footprint and rock-solid stability.
 
-> **Marketplace listing copy:** This file is the canonical source for the Pumpkin marketplace description. Update it here first, then copy the content into the marketplace listing.
+> **Marketplace listing copy:** This file is the canonical source for the Pumpkin marketplace description. The release workflow syncs it to the Market listing (en-US) on each `v*` tag; update it here for the next release.
 
 ---
 
