@@ -15,7 +15,8 @@ use config::PluginConfig;
 use errors::SpeedControlError;
 use persistence::{JsonPlayerSpeedStore, PlayerSpeedData, SpeedStore};
 use pumpkin_plugin_api::events::{
-    EntityDismountEvent, EntityMountEvent, EventPriority, PlayerJoinEvent, PlayerLeaveEvent,
+    BlockDamageEvent, EntityDismountEvent, EntityMountEvent, EventPriority, PlayerJoinEvent,
+    PlayerLeaveEvent,
 };
 use pumpkin_plugin_api::permission::{Permission, PermissionDefault, PermissionLevel};
 use pumpkin_plugin_api::{
@@ -143,6 +144,13 @@ impl Plugin for SpeedPlugin {
             events::PlayerJoinHandler,
             EventPriority::Normal,
             false,
+        );
+
+        // Recalibrate the additive mining bonus for the exact held tool/block on each dig start
+        let _ = context.register_event_handler::<BlockDamageEvent, _>(
+            events::BlockDamageHandler,
+            EventPriority::Normal,
+            true,
         );
 
         // Register mount lifecycle handlers so living mounts keep the stored modifier

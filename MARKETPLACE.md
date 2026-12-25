@@ -24,7 +24,7 @@ SpeedControl v0.2.1 implements **real host levers** for every supported speed ty
 | **Walk** | `MOVEMENT_SPEED` attribute | Configurable, default cap `10.0x` | Java clients (synced attribute); Bedrock attribute support is unverified |
 | **Swim** | `WATER_MOVEMENT_EFFICIENCY` attribute | `1.0x`–`1.5x` | Java clients; water physics saturate near `1.5x` |
 | **Sneak** | `SNEAKING_SPEED` attribute | Up to `3.33x` | Java clients |
-| **Mining** | `MINING_EFFICIENCY` attribute | `>= 1.0x`, tool-dependent result | Java and Bedrock (server-side block breaking) |
+| **Mining** | `MINING_EFFICIENCY` attribute | `>= 1.0x`; exact multiplier on correct tools, recalibrated per block | Java and Bedrock (server-side block breaking); bare hands/non-harvest tools are unaffected |
 | **Mount** | Living vehicle `MOVEMENT_SPEED` | Configurable, default cap `10.0x` | Java living mounts (horses, donkeys, pigs, striders, camels); boats and minecarts are unsupported |
 | **Attack** | None | Rejected | Pumpkin's server cooldown is hardcoded and does not read `ATTACK_SPEED` |
 | **Elytra** | None | Rejected | Pumpkin has no elytra glide physics or syncable glide-speed attribute |
@@ -56,7 +56,7 @@ By default, administrative actions require Minecraft **Op Level 2** or the match
 | `/speed walk <mult> [player]` | `/walkspeed`, `/ws` | Sets walking speed via a real `MOVEMENT_SPEED` modifier | 🟢 Working | `SpeedControl:command.walkspeed` |
 | `/speed swim <mult> [player]` | — | Sets swimming efficiency (`1.0`–`1.5`) | 🟢 Working | `SpeedControl:command.swimspeed` |
 | `/speed sneak <mult> [player]` | — | Sets sneaking speed (up to `3.33`) | 🟢 Working | `SpeedControl:command.sneakspeed` |
-| `/speed mining <mult> [player]` | — | Sets the additive mining efficiency bonus (`>= 1.0`) | 🟢 Working | `SpeedControl:command.miningspeed` |
+| `/speed mining <mult> [player]` | — | Sets the additive mining efficiency bonus (`>= 1.0`); recalibrated per block/tool | 🟢 Working | `SpeedControl:command.miningspeed` |
 | `/speed mount <mult> [player]` | — | Sets living-mount speed; applied on mount and cleaned on dismount | 🟢 Working | `SpeedControl:command.mountspeed` |
 | `/speed <type> reset [player]` | — | Removes this plugin's modifier/override for that type | 🟢 Working | *(Matches type node)* |
 | `/speed info [player]` | — | Shows live attribute/ability values, swim efficiency, mining bonus, and mount status | 🟢 Working | `SpeedControl:command.speed` |
@@ -88,7 +88,7 @@ On first run, SpeedControl creates its data folder (`plugins/SpeedControl`) and 
 
 Version 1 configurations are migrated automatically. Caps must be finite and within `0.0 < cap <= 100.0`; invalid configuration falls back to safe defaults with a clear log message.
 
-`mining_reference_speed` controls how a mining multiplier maps to the additive `MINING_EFFICIENCY` bonus. The default `8.0` matches a diamond-pickaxe baseline; the actual speedup is tool-dependent.
+`mining_reference_speed` is the fallback default (`8.0`, diamond-pickaxe baseline) used before the first block dig and for validation limits. On each dig start, SpeedControl recalibrates the additive `MINING_EFFICIENCY` bonus against the actual base mining speed so correct tools get the configured multiplier. Bare hands and non-harvest tools are unaffected because Pumpkin only applies `MINING_EFFICIENCY` when base tool speed is above `1.0`; mining also cannot be slowed below `1.0x` because the attribute is additive.
 
 Persistent data in `saved_speeds.json` stores optional multipliers per player UUID. Missing fields from older files deserialize as "no override."
 

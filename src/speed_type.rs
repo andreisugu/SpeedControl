@@ -12,6 +12,37 @@ const MINING_EFFICIENCY_MAX: f64 = 1024.0;
 const SWIM_MIN_MULTIPLIER: f32 = 1.0;
 const SWIM_MAX_MULTIPLIER: f32 = 1.5;
 
+/// Ambient multipliers applied by Pumpkin after `MINING_EFFICIENCY`.
+/// Must mirror `Player::get_mining_speed` in pumpkin-core.
+pub fn mining_ambient_factor(
+    haste_amplifier: Option<u8>,
+    conduit_amplifier: Option<u8>,
+    fatigue_amplifier: Option<u8>,
+    on_ground: bool,
+) -> f64 {
+    let mut factor = 1.0;
+    if haste_amplifier.is_some() || conduit_amplifier.is_some() {
+        let amplifier = u32::from(
+            haste_amplifier
+                .unwrap_or(0)
+                .max(conduit_amplifier.unwrap_or(0)),
+        );
+        factor *= (f64::from(amplifier) + 1.0) * 0.2 + 1.0;
+    }
+    if let Some(amplifier) = fatigue_amplifier {
+        factor *= match amplifier {
+            0 => 0.3,
+            1 => 0.09,
+            2 => 0.0027,
+            _ => 8.1e-4,
+        };
+    }
+    if !on_ground {
+        factor /= 5.0;
+    }
+    factor
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpeedType {
     Fly,
@@ -118,13 +149,24 @@ impl SpeedType {
             }
             SpeedType::Mining => {
                 // MINING_EFFICIENCY is an additive tool-speed bonus (base 0).
-                Some(AttributeModifier::add(
-                    id,
-                    f64::from(mining_reference_speed) * (f64::from(multiplier) - 1.0),
+                // This reference value is the fallback until the first block-start
+                // recalibration replaces it with the exact per-block base speed.
+                Some(Self::mining_modifier_for_base_speed(
+                    f64::from(mining_reference_speed),
+                    multiplier,
                 ))
             }
             SpeedType::Fly | SpeedType::Elytra | SpeedType::Attack => None,
         }
+    }
+
+    /// Builds the additive `MINING_EFFICIENCY` modifier for a measured base mining
+    /// speed (actual tool speed + Efficiency enchantment, excluding ambient multipliers).
+    pub fn mining_modifier_for_base_speed(base_speed: f64, multiplier: f32) -> AttributeModifier {
+        AttributeModifier::add(
+            MINING_MODIFIER_ID,
+            base_speed * (f64::from(multiplier) - 1.0),
+        )
     }
 
     /// Validates that a multiplier is representable by the real host lever.
@@ -329,6 +371,41 @@ mod tests {
             SpeedType::Mining.attribute(),
             Some(Attribute::MiningEfficiency)
         );
+    }
+
+    #[test]
+    fn mining_recalibration_is_exact_across_tools_and_ambient_effects() {
+        // Base speeds representing wood (2), diamond (8), netherite (9), and an
+        // efficiency-enchanted diamond pick (8 + 26).
+        for base in [2.0_f64, 8.0, 9.0, 34.0] {
+            let modifier = SpeedType::mining_modifier_for_base_speed(base, 3.0);
+            assert_eq!(modifier.id, MINING_MODIFIER_ID);
+            assert_eq!(modifier.operation, ModifierOperation::Add);
+            assert_close(modifier.amount, base * 2.0);
+            assert_close((base + modifier.amount) / base, 3.0);
+        }
+
+        // Must mirror pumpkin-core's Player::get_mining_speed ambient factors.
+        assert_close(mining_ambient_factor(None, None, None, true), 1.0);
+        assert_close(mining_ambient_factor(Some(1), None, None, true), 1.4);
+        assert_close(mining_ambient_factor(None, Some(1), None, true), 1.4);
+        assert_close(mining_ambient_factor(Some(0), Some(2), None, true), 1.6);
+        assert_close(mining_ambient_factor(None, None, Some(0), true), 0.3);
+        assert_close(mining_ambient_factor(None, None, Some(1), true), 0.09);
+        assert_close(mining_ambient_factor(None, None, Some(2), true), 0.0027);
+        assert_close(mining_ambient_factor(None, None, Some(5), true), 8.1e-4);
+        assert_close(mining_ambient_factor(None, None, None, false), 0.2);
+
+        // Normalizing measured speed by ambient and adding the resulting bonus
+        // yields exactly `multiplier * measured_speed` after ambient is applied.
+        let base = 8.0_f64;
+        let multiplier = 3.0_f32;
+        let ambient = mining_ambient_factor(Some(1), None, Some(0), false);
+        let measured = (base * ambient) as f32;
+        let recovered_base = f64::from(measured) / ambient;
+        let modifier = SpeedType::mining_modifier_for_base_speed(recovered_base, multiplier);
+        let final_speed = (recovered_base + modifier.amount) * ambient;
+        assert_close(final_speed, f64::from(measured) * f64::from(multiplier));
     }
 
     #[test]

@@ -34,7 +34,7 @@ graph TD
 | [speed_type.rs](src/speed_type.rs) | Pure domain logic: `SpeedType` metadata, supported-vs-unsupported gate, attributes, modifier ids, modifier construction (`MultiplyTotal` delta vs additive mappings), and representability validation. Fully unit tested natively. |
 | [attribute.rs](src/attribute.rs) | Host-resource glue: converts `Player`/`Entity` to `LivingEntity`, applies/removes only the plugin's namespaced attribute modifiers, reads live attribute values, and resolves players/vehicles for mount events. Never calls `reset_attribute`/`reset_all_attributes`. |
 | [commands.rs](src/commands.rs) | Contains command executors representing `/speed` subcommands and alias commands. Enforces support gate, representability limits, config caps, target resolution, persistence updates, and live diagnostics. |
-| [events.rs](src/events.rs) | Subscribes to `PlayerJoinEvent` (reapply saved speeds), `EntityMountEvent` (apply mount modifier to living vehicle), `EntityDismountEvent` (remove mount modifier), and `PlayerLeaveEvent` (cleanup mount modifier). |
+| [events.rs](src/events.rs) | Subscribes to `PlayerJoinEvent` (reapply saved speeds), `BlockDamageEvent` (recalibrate mining bonus for held tool/block), `EntityMountEvent` (apply mount modifier to living vehicle), `EntityDismountEvent` (remove mount modifier), and `PlayerLeaveEvent` (cleanup mount modifier). |
 
 ---
 
@@ -45,6 +45,7 @@ graph TD
 - **Attribute-backed types** (`Walk`, `Swim`, `Sneak`, `Mining`, `Mount`) build an `AttributeModifier` with a stable, lowercase, namespaced id (`speedcontrol:<type>`). The host `add-attribute-modifier` replaces any existing modifier with the same id and syncs the attribute to clients; removal deletes only that id.
 - **`Walk`/`Mount`** use `MOVEMENT_SPEED` with `MultiplyTotal` and delta `multiplier - 1.0` so entity base speed is preserved.
 - **Zero-base attributes** (`SNEAKING_SPEED` is additive on base `0.3`; `WATER_MOVEMENT_EFFICIENCY` and `MINING_EFFICIENCY` have base `0.0`) use `Add` with the documented mapping; multiplication would be a no-op for zero-base attributes.
+- **Mining calibration:** On `BlockDamageEvent`, the plugin temporarily removes its `MINING_EFFICIENCY` modifier, measures `Player::get_mining_speed`, divides out ambient multipliers (Haste/Conduit Power, Mining Fatigue, airborne penalty) to recover the base tool speed, and applies `base × (multiplier - 1)`. This makes the multiplier exact across tool tiers and Efficiency enchantments. Bare hands/non-harvest tools remain unaffected because pumpkin-core only adds `MINING_EFFICIENCY` when held-item base speed is `> 1.0`.
 - **`Fly`** remains ability-backed (`abilities.fly_speed = 0.05 * multiplier`) because creative flight reads abilities, not the `FLYING_SPEED` attribute.
 - **Unsupported types** (`Attack`, `Elytra`) fail fast before target resolution with an explicit error; Pumpkin core currently exposes no effective lever for them.
 - **Persistence and lifecycle:** Modifiers are not persisted by the host, so saved multipliers are re-applied on join and on mount. The historical UUID key format `{high:016x}{low:016x}` and legacy JSON shape remain unchanged.

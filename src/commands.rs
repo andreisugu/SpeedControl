@@ -253,7 +253,7 @@ impl CommandHandler for SpeedExecutor {
                         SpeedType::Swim => format!("water efficiency: {raw:.2}"),
                         SpeedType::Sneak => format!("sneaking speed: {raw:.4}"),
                         SpeedType::Mining => format!(
-                            "efficiency bonus: +{raw:.2}, reference tool speed: {mining_reference_speed:.1}"
+                            "efficiency bonus: +{raw:.2} (tools only; recalibrated per block)"
                         ),
                         _ => unreachable!("attribute branch only handles attribute-backed types"),
                     };
@@ -353,7 +353,6 @@ impl CommandHandler for InfoExecutor {
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         let targets = resolve_targets(&sender, &args, self.has_target)?;
-        let mining_reference_speed = STATE.lock().unwrap().config.mining_reference_speed;
 
         for player in &targets {
             let abilities = player.get_abilities();
@@ -412,9 +411,7 @@ impl CommandHandler for InfoExecutor {
                 Some((efficiency, _)) => Self::send_line(
                     &sender,
                     "Mining Efficiency",
-                    &format!(
-                        "+{efficiency:.2} tool speed (reference speed: {mining_reference_speed:.1})"
-                    ),
+                    &format!("+{efficiency:.2} tool speed (tools only; recalibrated per block)"),
                 ),
                 None => Self::send_line(&sender, "Mining Efficiency", "unavailable"),
             }

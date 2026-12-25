@@ -1,7 +1,7 @@
 use pumpkin_plugin_api::common::NamedColor;
 use pumpkin_plugin_api::events::{
-    EntityDismountEvent, EntityMountEvent, EventHandler, EventRef, PlayerJoinEvent,
-    PlayerLeaveEvent,
+    BlockDamageEvent, EntityDismountEvent, EntityMountEvent, EventHandler, EventRef,
+    PlayerJoinEvent, PlayerLeaveEvent,
 };
 use pumpkin_plugin_api::{Player, Server, TextComponent};
 
@@ -72,6 +72,41 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoinHandler {
                 player_uuid = %uuid_str,
                 applied = ?reapplied,
                 "Reapplied player speed preferences on server join"
+            );
+        }
+    }
+}
+
+pub struct BlockDamageHandler;
+
+impl EventHandler<BlockDamageEvent> for BlockDamageHandler {
+    async fn handle(&self, _server: Server, event: EventRef<'_, BlockDamageEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
+        if data.cancelled {
+            return;
+        }
+
+        let player = data.player;
+        let id = player.get_id();
+        let key = uuid_key_from_parts(id.high, id.low);
+        let multiplier = {
+            let state = STATE.lock().unwrap();
+            state
+                .player_speeds
+                .get(&key)
+                .and_then(|entry| entry.mining_multiplier)
+        };
+        let Some(multiplier) = multiplier else {
+            return;
+        };
+
+        if attribute::recalibrate_mining(&player, data.block_pos, multiplier) {
+            tracing::debug!(
+                player_name = player.get_name(),
+                multiplier,
+                "Recalibrated mining efficiency for held tool and block"
             );
         }
     }

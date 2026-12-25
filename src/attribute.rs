@@ -3,7 +3,9 @@
 //! All attribute math lives in [`crate::speed_type`] so it can be unit tested natively;
 //! this module only resolves resource handles and applies/removes our own modifiers.
 
-use pumpkin_plugin_api::{Entity, LivingEntity, Player, Server};
+use pumpkin_plugin_api::common::BlockPos;
+use pumpkin_plugin_api::host::status_effect::StatusEffectType;
+use pumpkin_plugin_api::{Attribute, Entity, LivingEntity, Player, Server};
 
 use crate::speed_type::SpeedType;
 
@@ -65,6 +67,52 @@ pub fn clear_player(player: &Player, speed_type: SpeedType) -> bool {
     entity
         .as_living()
         .is_some_and(|living| clear_living(&living, speed_type))
+}
+
+/// Recalibrates the additive mining bonus for the block the player just started mining.
+///
+/// `MINING_EFFICIENCY` is additive and is applied before ambient multipliers
+/// (Haste/Conduit Power, Mining Fatigue, airborne penalty). We measure the player's
+/// base mining speed with our modifier removed, normalize out the ambient factor,
+/// and store `base * (multiplier - 1)` so the final mining speed is exactly
+/// `multiplier` times the player's normal speed for that tool/block.
+///
+/// Returns `false` when the player has no living handle or the measured speed is zero.
+pub fn recalibrate_mining(player: &Player, block_pos: BlockPos, multiplier: f32) -> bool {
+    let entity = player.as_entity();
+    let Some(living) = entity.as_living() else {
+        return false;
+    };
+
+    clear_living(&living, SpeedType::Mining);
+    let measured_speed = player.get_mining_speed(block_pos);
+    if !measured_speed.is_finite() || measured_speed <= 0.0 {
+        return false;
+    }
+
+    let haste_amplifier = player
+        .get_effect(StatusEffectType::Haste)
+        .map(|effect| effect.amplifier);
+    let conduit_amplifier = player
+        .get_effect(StatusEffectType::ConduitPower)
+        .map(|effect| effect.amplifier);
+    let fatigue_amplifier = player
+        .get_effect(StatusEffectType::MiningFatigue)
+        .map(|effect| effect.amplifier);
+    let ambient = crate::speed_type::mining_ambient_factor(
+        haste_amplifier,
+        conduit_amplifier,
+        fatigue_amplifier,
+        player.is_on_ground(),
+    );
+    if !ambient.is_finite() || ambient <= 0.0 {
+        return false;
+    }
+
+    let base_speed = f64::from(measured_speed) / ambient;
+    let modifier = SpeedType::mining_modifier_for_base_speed(base_speed, multiplier);
+    living.add_attribute_modifier(Attribute::MiningEfficiency, &modifier);
+    true
 }
 
 /// Current `(value, base)` of the attribute backing `speed_type`, if present.
