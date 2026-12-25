@@ -102,7 +102,7 @@ Persistent data in `saved_speeds.json` stores optional multipliers per player UU
 
 - **Plugin API:** `pumpkin-plugin-api 0.3.0+26.4-26.70` (WIT `pumpkin:plugin@0.2.1`)
 - **Build target:** `wasm32-wasip3`
-- **Server:** Pumpkin Minecraft server
+- **Verified hosts:** Pumpkin `0.3.1+26.4.1-26.70` and `0.3.0+26.4-26.70`
 
 ---
 

@@ -14,7 +14,7 @@ Ensure the `wasm32-wasip3` target is installed:
 rustup target add wasm32-wasip3
 ```
 
-> **Important:** SpeedControl targets `wasm32-wasip3`. Components built for `wasm32-wasip2` with current Rust toolchains import newer `wasi:io/poll@0.2.x` versions than Pumpkin 0.3.0's Wasmtime linker provides, causing `Plugin was built against a different iteration of the API` errors at startup. `scripts/smoke-test.sh` verifies the built WASM against a real pinned Pumpkin release.
+> **Important:** SpeedControl targets `wasm32-wasip3`. Components built for `wasm32-wasip2` with current Rust toolchains import newer `wasi:io/poll@0.2.x` versions than Pumpkin 0.3.x's Wasmtime linker provides, causing `Plugin was built against a different iteration of the API` errors at startup. `scripts/smoke-test.sh` verifies the built WASM against a real pinned Pumpkin release (currently `0.3.1+26.4.1-26.70`).
 
 ### Standard Build & Deploy (Release)
 To compile a release build, deploy it to the Minecraft server's plugins directory, and pre-approve permissions:
@@ -62,23 +62,16 @@ fn metadata(&self) -> PluginMetadata {
 }
 ```
 
-### Pre-approving Hash in `permission_cache.json`
-To bypass the interactive console approval prompt `[y/N]` when starting the server:
-1. Calculate the SHA-256 hash of the compiled `SpeedControl.wasm`.
-2. Add the hash entry as `approved: true` in the host's `plugins/permission_cache.json`:
-   ```json
-   {
-     "entries": {
-       "<wasm-sha256-hash-lowercase>": {
-         "permissions_requested": [
-           "fs.read.data",
-           "fs.write.data"
-         ],
-         "approved": true
-       }
-     }
-   }
-   ```
+### Pre-approving Permissions (Pumpkin 0.3.1+)
+
+Pumpkin 0.3.1 replaced the legacy `plugins/permission_cache.json` format with per-binary hash-keyed cache files and explicit permission allow-lists. To bypass the interactive console prompt, add the permissions to `pumpkin.toml`:
+
+```toml
+[plugins.overrides.SpeedControl]
+allowed_permissions = ["fs.read.data", "fs.write.data"]
+```
+
+Pumpkin will also save approvals under `plugins/permission_cache/loaded/<sha256>.json` when answered interactively. The legacy `plugins/permission_cache.json` (`{"entries": {...}}`) is only used by older Pumpkin versions (<= 0.3.0). `build.sh`/`build.ps1` now write the 0.3.1+ cache entry and update the legacy file if present.
 
 ---
 
@@ -91,9 +84,9 @@ To bypass the interactive console approval prompt `[y/N]` when starting the serv
 - **Solution**: Keep the raw, un-normalized path returned by `get_data_folder()` as-is. Formatting paths as `format!("{}/config.json", self.data_folder)` is safe because the prefix matches `"plugins\SpeedControl"`, and the trailing slash is correctly matched by the OS after stripping the preopen prefix.
 
 ### ⚠️ Gotcha B: Byte Order Mark (BOM) in Config Files
-- **Problem**: Writing/updating the server's `permission_cache.json` using PowerShell commands (e.g., `Out-File` or `>`) can inject a UTF-8 BOM.
-- **Gotcha**: The Pumpkin server's JSON deserializer (`serde_json`) does not ignore BOM characters, leading to silent deserialization errors and forcing the server to ignore the cache and prompt for permissions.
-- **Solution**: Ensure files are saved as standard UTF-8 (without BOM). Let the server auto-save it on first approval, or use scripts that write raw UTF-8 bytes.
+- **Problem**: Writing/updating permission cache JSON files or `pumpkin.toml` using PowerShell commands (e.g., `Out-File` or `>`) can inject a UTF-8 BOM.
+- **Gotcha**: The Pumpkin server's JSON/TOML deserializers do not ignore BOM characters, leading to silent deserialization errors and forcing the server to ignore the cache or config and prompt for permissions.
+- **Solution**: Ensure files are saved as standard UTF-8 (without BOM). Let the server auto-save them on first approval, or use scripts that write raw UTF-8 bytes.
 
 ---
 

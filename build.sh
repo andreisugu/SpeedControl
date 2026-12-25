@@ -175,27 +175,35 @@ if [ -n "$DEPLOY_DIR" ]; then
     echo -e "\033[0;36mDeploying $WASM_PATH to $DEST_PATH...\033[0m"
     cp "$WASM_PATH" "$DEST_PATH"
 
-    # Pre-approve permissions in permission_cache.json
-    CACHE_PATH="$DEPLOY_DIR/permission_cache.json"
-    if [ -f "$CACHE_PATH" ]; then
-        echo -e "\033[0;36mPre-approving permissions in permission_cache.json...\033[0m"
-        
-        # Calculate SHA256 of the deployed file
-        if command -v sha256sum &> /dev/null; then
-            HASH=$(sha256sum "$DEST_PATH" | cut -d ' ' -f 1)
-        elif command -v shasum &> /dev/null; then
-            HASH=$(shasum -a 256 "$DEST_PATH" | cut -d ' ' -f 1)
-        else
-            HASH=""
-            echo -e "\033[0;33mWarning: Neither sha256sum nor shasum available. Skipping permission pre-approval.\033[0m"
-        fi
+    # Pre-approve permissions for Pumpkin 0.3.1+ (hash-keyed cache files)
+    if command -v sha256sum &> /dev/null; then
+        HASH=$(sha256sum "$DEST_PATH" | cut -d ' ' -f 1)
+    elif command -v shasum &> /dev/null; then
+        HASH=$(shasum -a 256 "$DEST_PATH" | cut -d ' ' -f 1)
+    else
+        HASH=""
+        echo -e "\033[0;33mWarning: Neither sha256sum nor shasum available. Skipping permission pre-approval.\033[0m"
+    fi
 
-        if [ -n "$HASH" ]; then
-            HASH=$(echo "$HASH" | tr '[:upper:]' '[:lower:]')
-            
-            # Using python to securely read/write JSON without dependencies like jq
+    if [ -n "$HASH" ]; then
+        HASH=$(echo "$HASH" | tr '[:upper:]' '[:lower:]')
+
+        LOADED_CACHE_DIR="$DEPLOY_DIR/permission_cache/loaded"
+        mkdir -p "$LOADED_CACHE_DIR"
+        cat > "$LOADED_CACHE_DIR/$HASH.json" <<EOF
+{
+  "granted": ["fs.read.data", "fs.write.data"],
+  "denied": [],
+  "load": true
+}
+EOF
+        echo -e "\033[0;32mPre-approved WASM hash (0.3.1+ cache): $HASH\033[0m"
+
+        # Update the legacy cache as well for Pumpkin <= 0.3.0 if present.
+        CACHE_PATH="$DEPLOY_DIR/permission_cache.json"
+        if [ -f "$CACHE_PATH" ]; then
             python3 -c "
-import json, os
+import json
 cache_path = '$CACHE_PATH'
 hash_val = '$HASH'
 with open(cache_path, 'r', encoding='utf-8') as f:
@@ -212,7 +220,6 @@ data['entries'][hash_val] = {
 with open(cache_path, 'w', encoding='utf-8') as f:
     json.dump(data, f, indent=2)
 "
-            echo -e "\033[0;32mPre-approved WASM hash: $HASH\033[0m"
         fi
     fi
 fi

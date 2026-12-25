@@ -207,22 +207,30 @@ if ($DeployDir) {
     Write-Host "Deploying $wasmPath to $destPath..." -ForegroundColor Cyan
     Copy-Item -Path $wasmPath -Destination $destPath -Force
 
-    # 6. Pre-approve permissions in permission_cache.json
+    # 6. Pre-approve permissions using Pumpkin 0.3.1+ hash-keyed cache files
+    $hash = (Get-FileHash -Path $destPath -Algorithm SHA256).Hash.ToLower()
+    $loadedCacheDir = Join-Path $DeployDir "permission_cache\loaded"
+    New-Item -ItemType Directory -Force -Path $loadedCacheDir | Out-Null
+    $loadedCachePath = Join-Path $loadedCacheDir "$hash.json"
+    $newCacheEntry = @{
+        granted = @("fs.read.data", "fs.write.data")
+        denied = @()
+        load = $true
+    } | ConvertTo-Json
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($loadedCachePath, $newCacheEntry, $utf8NoBom)
+    Write-Host "Pre-approved WASM hash (0.3.1+ cache): $hash" -ForegroundColor Green
+
+    # Also update the legacy cache file if present for Pumpkin <= 0.3.0
     $cachePath = Join-Path $DeployDir "permission_cache.json"
     if (Test-Path $cachePath) {
-        Write-Host "Pre-approving permissions in permission_cache.json..." -ForegroundColor Cyan
-        
-        # Calculate SHA256 of the deployed file
-        $hash = (Get-FileHash -Path $destPath -Algorithm SHA256).Hash.ToLower()
-        
-        # Load permission cache
+        Write-Host "Updating legacy permission_cache.json..." -ForegroundColor Cyan
         $cache = Get-Content -Path $cachePath -Raw | ConvertFrom-Json
-        
-        # Add entry if it doesn't exist or is different
+
         if (-not $cache.entries) {
             $cache = New-Object PSObject -Property @{ entries = New-Object PSObject }
         }
-        
+
         $entryValue = @{
             permissions_requested = @("fs.read.data", "fs.write.data")
             approved = $true
@@ -234,11 +242,9 @@ if ($DeployDir) {
         } else {
             $entriesObj.PSObject.Properties.Add((New-Object System.Management.Automation.PSNoteProperty($hash, $entryValue)))
         }
-        
+
         $jsonText = $cache | ConvertTo-Json -Depth 5
-        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
         [System.IO.File]::WriteAllText($cachePath, $jsonText, $utf8NoBom)
-        Write-Host "Pre-approved WASM hash: $hash" -ForegroundColor Green
     }
 }
 

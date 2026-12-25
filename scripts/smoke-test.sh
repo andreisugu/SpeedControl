@@ -5,7 +5,7 @@
 #   scripts/smoke-test.sh [path/to/SpeedControl.wasm]
 #
 # Environment overrides:
-#   PUMPKIN_VERSION   Pumpkin release tag to test (default: 0.3.0+26.4-26.70)
+#   PUMPKIN_VERSION   Pumpkin release tag to test (default: 0.3.1+26.4.1-26.70)
 #   PUMPKIN_ASSET     Release binary asset name (default: pumpkin-X64-Linux)
 #   PUMPKIN_CACHE_DIR Directory for the downloaded Pumpkin binary
 #   PUMPKIN_BIN       Use an already-downloaded Pumpkin binary instead
@@ -13,10 +13,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WASM_PATH="${1:-$ROOT_DIR/target/wasm32-wasip3/release/SpeedControl.wasm}"
-PUMPKIN_VERSION="${PUMPKIN_VERSION:-0.3.0+26.4-26.70}"
+PUMPKIN_VERSION="${PUMPKIN_VERSION:-0.3.1+26.4.1-26.70}"
 PUMPKIN_ASSET="${PUMPKIN_ASSET:-pumpkin-X64-Linux}"
 CACHE_DIR="${PUMPKIN_CACHE_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/pumpkin-smoke-cache}"
-PUMPKIN_BIN="${PUMPKIN_BIN:-$CACHE_DIR/$PUMPKIN_ASSET}"
+PUMPKIN_BIN="${PUMPKIN_BIN:-$CACHE_DIR/${PUMPKIN_VERSION}-${PUMPKIN_ASSET}}"
 
 sha256_file() {
     if command -v sha256sum >/dev/null 2>&1; then
@@ -89,16 +89,11 @@ trap cleanup EXIT
 
 mkdir -p "$work_dir/plugins"
 cp "$WASM_PATH" "$work_dir/plugins/SpeedControl.wasm"
-wasm_sha="$(sha256_file "$work_dir/plugins/SpeedControl.wasm")"
-cat > "$work_dir/plugins/permission_cache.json" <<EOF
-{
-  "entries": {
-    "$wasm_sha": {
-      "permissions_requested": ["fs.read.data", "fs.write.data"],
-      "approved": true
-    }
-  }
-}
+# Pumpkin 0.3.1+ pre-approves plugin permissions via configuration; the legacy
+# plugins/permission_cache.json file is no longer consulted.
+cat > "$work_dir/pumpkin.toml" <<'EOF'
+[plugins.overrides.SpeedControl]
+allowed_permissions = ["fs.read.data", "fs.write.data"]
 EOF
 
 echo "Starting Pumpkin $PUMPKIN_VERSION to load SpeedControl..."
