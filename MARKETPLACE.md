@@ -8,7 +8,7 @@
 
 ## 🟢 Critical State & Supported Features
 
-SpeedControl v0.2.1 implements **real host levers** for every supported speed type. No cosmetic-only FOV scaling and no silent no-ops.
+SpeedControl v0.2.2 implements **real host levers** for every supported speed type. No cosmetic-only FOV scaling and no silent no-ops.
 
 > 🛩️ **Fully Working:** Flight, walking, swimming, sneaking, mining, and living-mount speed control, plus persistent saves, database purging, administrative info lookups, and configuration hot-reloading.
 >
