@@ -21,7 +21,7 @@ SpeedControl v0.2.1 implements **real host levers** for every supported speed ty
 | Type | Host Lever | Supported Range | Effective On |
 | --- | --- | --- | --- |
 | **Fly** | `PlayerAbilities.fly_speed` | Configurable, default cap `10.0x` | Java creative flight |
-| **Walk** | `MOVEMENT_SPEED` attribute | Configurable, default cap `10.0x` | Java clients (synced attribute); Bedrock attribute support is unverified |
+| **Walk** | `MOVEMENT_SPEED` attribute | Configurable, default cap `10.0x`; optional speed-relative FOV effect via `walk_fov_effect` (off by default) | Java clients (synced attribute); Bedrock attribute support is unverified |
 | **Swim** | `WATER_MOVEMENT_EFFICIENCY` attribute | `1.0x`–`1.5x` | Java clients; water physics saturate near `1.5x` |
 | **Sneak** | `SNEAKING_SPEED` attribute | Up to `3.33x` | Java clients |
 | **Mining** | `MINING_EFFICIENCY` attribute | `>= 1.0x`; exact multiplier on correct tools, recalibrated per block | Java and Bedrock (server-side block breaking); bare hands/non-harvest tools are unaffected |
@@ -36,6 +36,7 @@ Modifiers use the plugin's own namespaced IDs (`speedcontrol:*`) and only replac
 ## ✨ Features
 
 - **Unified `/speed` Command:** Manage flight, walking, swimming, sneaking, mining, and living-mount speeds from one command branch, with reset, info, clear, and reload subcommands.
+- **Optional Walk FOV Effect:** Walking speed changes real movement without warping your screen by default; enable `walk_fov_effect` in `config.json` if you want the vanilla speed-relative FOV change.
 - **Persistent Player Database:** Saves per-player multipliers to `saved_speeds.json` and reapplies them when players reconnect. Older files with only fly/walk entries remain readable.
 - **Fail-Fast Configuration Validation:** Generates a JSON Schema (`schema.json`) in the plugin data folder for editor autocomplete. Invalid values are logged and safely replaced with defaults instead of crashing the server.
 - **Safe Modifier Lifecycle:** Mount modifiers are applied on mount, reapplied on join if already riding, and removed on dismount, disconnect, reset, or clear.
@@ -75,18 +76,21 @@ On first run, SpeedControl creates its data folder (`plugins/SpeedControl`) and 
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "max_fly_speed_multiplier": 10.0,
   "max_walk_speed_multiplier": 10.0,
   "max_swim_speed_multiplier": 1.5,
   "max_sneak_speed_multiplier": 3.33,
   "max_mount_speed_multiplier": 10.0,
   "max_mining_speed_multiplier": 10.0,
-  "mining_reference_speed": 8.0
+  "mining_reference_speed": 8.0,
+  "walk_fov_effect": false
 }
 ```
 
-Version 1 configurations are migrated automatically. Caps must be finite and within `0.0 < cap <= 100.0`; invalid configuration falls back to safe defaults with a clear log message.
+Version 1/2 configurations are migrated automatically. Caps must be finite and within `0.0 < cap <= 100.0`; invalid configuration falls back to safe defaults with a clear log message.
+
+`walk_fov_effect` is a toggle for the client's walking FOV effect. `false` (default) cancels the plugin's own FOV distortion while keeping real movement speed. `true` keeps the vanilla speed-relative FOV change `(multiplier + 1) / 2`. Use `/speed reload` to apply the change to online players.
 
 `mining_reference_speed` is the fallback default (`8.0`, diamond-pickaxe baseline) used before the first block dig and for validation limits. On each dig start, SpeedControl recalibrates the additive `MINING_EFFICIENCY` bonus against the actual base mining speed so correct tools get the configured multiplier. Bare hands and non-harvest tools are unaffected because Pumpkin only applies `MINING_EFFICIENCY` when base tool speed is above `1.0`; mining also cannot be slowed below `1.0x` because the attribute is additive.
 

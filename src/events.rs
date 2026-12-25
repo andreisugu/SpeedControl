@@ -21,11 +21,12 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoinHandler {
         let id = player.get_id();
         let uuid_str = uuid_key_from_parts(id.high, id.low);
 
-        let (saved, mining_reference_speed) = {
+        let (saved, mining_reference_speed, walk_fov_effect) = {
             let state = STATE.lock().unwrap();
             (
                 state.player_speeds.get(&uuid_str).cloned(),
                 state.config.mining_reference_speed,
+                state.config.walk_fov_effect,
             )
         };
         let Some(saved) = saved else {
@@ -52,6 +53,10 @@ impl EventHandler<PlayerJoinEvent> for PlayerJoinHandler {
             {
                 reapplied.push(speed_type.name());
             }
+        }
+
+        if let Some(walk_mult) = saved.walk_multiplier {
+            attribute::apply_walk_fov(player, walk_mult, walk_fov_effect);
         }
 
         if let Some(mount_mult) = saved.mount_multiplier

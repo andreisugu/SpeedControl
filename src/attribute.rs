@@ -61,6 +61,19 @@ pub fn clear_living(living: &LivingEntity, speed_type: SpeedType) -> bool {
     true
 }
 
+/// Updates the client-facing walk ability used by the vanilla FOV formula,
+/// without changing server-side movement speed (which is driven by the
+/// `MOVEMENT_SPEED` attribute).
+pub fn apply_walk_fov(player: &Player, multiplier: f32, fov_effect: bool) {
+    let mut abilities = player.get_abilities();
+    let target = crate::speed_type::walk_ability_speed(multiplier, fov_effect);
+    if (abilities.walk_speed - target).abs() <= f32::EPSILON {
+        return;
+    }
+    abilities.walk_speed = target;
+    player.set_abilities(abilities);
+}
+
 /// Removes only our own modifier id for `speed_type` from a player.
 pub fn clear_player(player: &Player, speed_type: SpeedType) -> bool {
     let entity = player.as_entity();

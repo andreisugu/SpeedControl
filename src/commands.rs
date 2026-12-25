@@ -8,7 +8,7 @@ use pumpkin_plugin_api::{
 use crate::STATE;
 use crate::attribute::{self, MountStatus};
 use crate::persistence::uuid_key_from_parts;
-use crate::speed_type::SpeedType;
+use crate::speed_type::{PLAYER_BASE_WALK_SPEED, SpeedType};
 
 fn unsupported_type_error(speed_type: SpeedType) -> CommandError {
     CommandError::CommandFailed(TextComponent::text(&format!(
@@ -129,11 +129,12 @@ impl CommandHandler for SpeedExecutor {
             self.is_reset
         );
 
-        let (cap, mining_reference_speed) = {
+        let (cap, mining_reference_speed, walk_fov_effect) = {
             let state = STATE.lock().unwrap();
             (
                 state.config.max_multiplier(self.speed_type),
                 state.config.mining_reference_speed,
+                state.config.walk_fov_effect,
             )
         };
         let Some(cap) = cap else {
@@ -237,6 +238,8 @@ impl CommandHandler for SpeedExecutor {
                             speed_type = self.speed_type.name(),
                             "Player has no living-entity attribute handle; modifier was not applied"
                         );
+                    } else if self.speed_type == SpeedType::Walk {
+                        attribute::apply_walk_fov(player, multiplier, walk_fov_effect);
                     }
 
                     let raw = attribute::player_values(player, self.speed_type)
@@ -353,6 +356,7 @@ impl CommandHandler for InfoExecutor {
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         let targets = resolve_targets(&sender, &args, self.has_target)?;
+        let walk_fov_effect = STATE.lock().unwrap().config.walk_fov_effect;
 
         for player in &targets {
             let abilities = player.get_abilities();
@@ -380,6 +384,15 @@ impl CommandHandler for InfoExecutor {
                 }
                 None => Self::send_line(&sender, "Walking Speed", "unavailable"),
             }
+            Self::send_line(
+                &sender,
+                "Walk FOV Effect",
+                if walk_fov_effect {
+                    "enabled (speed-relative)"
+                } else {
+                    "disabled"
+                },
+            );
 
             match attribute::player_values(player, SpeedType::Swim) {
                 Some((efficiency, _)) => {
@@ -471,10 +484,11 @@ impl CommandHandler for ClearExecutor {
             // Clear persistence
             state.player_speeds.remove(&uuid_str);
 
-            // Reset flight abilities (walking is backed by an attribute now; leave
-            // abilities.walk_speed untouched) and remove only our attribute modifiers.
+            // Reset flight abilities and restore the default client-facing walk/FOV
+            // ability; walking movement itself is backed by an attribute.
             let mut abilities = player.get_abilities();
             abilities.fly_speed = 0.05;
+            abilities.walk_speed = PLAYER_BASE_WALK_SPEED;
             player.set_abilities(abilities);
             for speed_type in [
                 SpeedType::Walk,
@@ -529,7 +543,7 @@ impl CommandHandler for ReloadExecutor {
     async fn handle(
         &self,
         sender: CommandSender,
-        _server: Server,
+        server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         if !sender
@@ -539,8 +553,27 @@ impl CommandHandler for ReloadExecutor {
             return Err(CommandError::PermissionDenied);
         }
 
-        let mut state = STATE.lock().unwrap();
-        state.reload_config();
+        let walk_fov_effect = {
+            let mut state = STATE.lock().unwrap();
+            state.reload_config();
+            state.config.walk_fov_effect
+        };
+
+        // Re-apply the walk FOV preference to online players immediately.
+        for player in server.get_all_players() {
+            let id = player.get_id();
+            let key = uuid_key_from_parts(id.high, id.low);
+            let walk_multiplier = {
+                let state = STATE.lock().unwrap();
+                state
+                    .player_speeds
+                    .get(&key)
+                    .and_then(|entry| entry.walk_multiplier)
+            };
+            if let Some(walk_multiplier) = walk_multiplier {
+                attribute::apply_walk_fov(&player, walk_multiplier, walk_fov_effect);
+            }
+        }
 
         tracing::info!("Plugin configuration hot-reloaded by administrator");
 

@@ -3,7 +3,7 @@ use crate::speed_type::SpeedType;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub const CONFIG_VERSION: u32 = 2;
+pub const CONFIG_VERSION: u32 = 3;
 
 #[derive(Serialize, Deserialize, Clone, Debug, JsonSchema, PartialEq)]
 #[serde(default)]
@@ -17,6 +17,10 @@ pub struct PluginConfig {
     pub max_mining_speed_multiplier: f32,
     /// Tool speed at which a mining multiplier maps to the exact reported ratio.
     pub mining_reference_speed: f32,
+    /// When true, keep the vanilla speed-relative FOV change for walk speed.
+    /// When false (default), cancel the plugin's own FOV distortion by syncing
+    /// `abilities.walk_speed` with the applied walk multiplier.
+    pub walk_fov_effect: bool,
 }
 
 impl Default for PluginConfig {
@@ -30,6 +34,7 @@ impl Default for PluginConfig {
             max_mount_speed_multiplier: 10.0,
             max_mining_speed_multiplier: 10.0,
             mining_reference_speed: 8.0,
+            walk_fov_effect: false,
         }
     }
 }
@@ -210,6 +215,7 @@ mod tests {
             max_mount_speed_multiplier: 4.0,
             max_mining_speed_multiplier: 6.0,
             mining_reference_speed: 6.0,
+            walk_fov_effect: true,
         };
 
         cfg.save(&folder_str).unwrap();
@@ -242,12 +248,14 @@ mod tests {
         assert_eq!(loaded.max_mount_speed_multiplier, 10.0);
         assert_eq!(loaded.max_mining_speed_multiplier, 10.0);
         assert_eq!(loaded.mining_reference_speed, 8.0);
+        assert!(!loaded.walk_fov_effect);
 
         let saved = std::fs::read_to_string(format!("{folder_str}/config.json")).unwrap();
         let reparsed: serde_json::Value = serde_json::from_str(&saved).unwrap();
-        assert_eq!(reparsed["version"], 2);
+        assert_eq!(reparsed["version"], 3);
         assert_eq!(reparsed["max_swim_speed_multiplier"], 1.5);
         assert_eq!(reparsed["mining_reference_speed"], 8.0);
+        assert_eq!(reparsed["walk_fov_effect"], false);
 
         std::fs::remove_dir_all(temp_dir).unwrap();
     }
@@ -283,6 +291,7 @@ mod tests {
             "max_mount_speed_multiplier",
             "max_mining_speed_multiplier",
             "mining_reference_speed",
+            "walk_fov_effect",
         ] {
             assert!(json.contains(field), "schema missing {field}");
         }

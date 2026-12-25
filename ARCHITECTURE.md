@@ -29,7 +29,7 @@ graph TD
 | Module | Responsibility |
 | :--- | :--- |
 | [lib.rs](src/lib.rs) | Plugin lifecycle coordinator. Registers `/speed`, legacy fly/walk commands, permissions, schema generation, and join/mount/dismount/leave event handlers. |
-| [config.rs](src/config.rs) | Versioned configuration (`config.json`, schema version 2): per-type caps, `mining_reference_speed`, defaults, validation, schema generation, and v1 migration via serde defaults. |
+| [config.rs](src/config.rs) | Versioned configuration (`config.json`, schema version 3): per-type caps, `mining_reference_speed`, `walk_fov_effect`, defaults, validation, schema generation, and v1/v2 migration via serde defaults. |
 | [persistence.rs](src/persistence.rs) | Manages player speed persistence. Defines `SpeedStore` and `JsonPlayerSpeedStore`, stable UUID key formatting, and backward-compatible `PlayerSpeedData` fields (`fly`, `walk`, `swim`, `sneak`, `mount`, `mining`) with accessors. |
 | [speed_type.rs](src/speed_type.rs) | Pure domain logic: `SpeedType` metadata, supported-vs-unsupported gate, attributes, modifier ids, modifier construction (`MultiplyTotal` delta vs additive mappings), and representability validation. Fully unit tested natively. |
 | [attribute.rs](src/attribute.rs) | Host-resource glue: converts `Player`/`Entity` to `LivingEntity`, applies/removes only the plugin's namespaced attribute modifiers, reads live attribute values, and resolves players/vehicles for mount events. Never calls `reset_attribute`/`reset_all_attributes`. |
@@ -43,7 +43,7 @@ graph TD
 `SpeedType` owns all pure mapping rules so command and event paths stay thin and testable:
 
 - **Attribute-backed types** (`Walk`, `Swim`, `Sneak`, `Mining`, `Mount`) build an `AttributeModifier` with a stable, lowercase, namespaced id (`speedcontrol:<type>`). The host `add-attribute-modifier` replaces any existing modifier with the same id and syncs the attribute to clients; removal deletes only that id.
-- **`Walk`/`Mount`** use `MOVEMENT_SPEED` with `MultiplyTotal` and delta `multiplier - 1.0` so entity base speed is preserved.
+- **`Walk`/`Mount`** use `MOVEMENT_SPEED` with `MultiplyTotal` and delta `multiplier - 1.0` so entity base speed is preserved. For `Walk`, the plugin also synchronizes the client-facing `abilities.walk_speed` (FOV denominator): by default it matches `0.1 × multiplier` to cancel the plugin's own FOV distortion; with `walk_fov_effect: true` it stays at `0.1` so the vanilla client FOV scales relative to the speed multiplier.
 - **Zero-base attributes** (`SNEAKING_SPEED` is additive on base `0.3`; `WATER_MOVEMENT_EFFICIENCY` and `MINING_EFFICIENCY` have base `0.0`) use `Add` with the documented mapping; multiplication would be a no-op for zero-base attributes.
 - **Mining calibration:** On `BlockDamageEvent`, the plugin temporarily removes its `MINING_EFFICIENCY` modifier, measures `Player::get_mining_speed`, divides out ambient multipliers (Haste/Conduit Power, Mining Fatigue, airborne penalty) to recover the base tool speed, and applies `base × (multiplier - 1)`. This makes the multiplier exact across tool tiers and Efficiency enchantments. Bare hands/non-harvest tools remain unaffected because pumpkin-core only adds `MINING_EFFICIENCY` when held-item base speed is `> 1.0`.
 - **`Fly`** remains ability-backed (`abilities.fly_speed = 0.05 * multiplier`) because creative flight reads abilities, not the `FLYING_SPEED` attribute.

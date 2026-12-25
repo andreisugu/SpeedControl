@@ -11,6 +11,24 @@ const SNEAKING_SPEED_MAX: f64 = 1.0;
 const MINING_EFFICIENCY_MAX: f64 = 1024.0;
 const SWIM_MIN_MULTIPLIER: f32 = 1.0;
 const SWIM_MAX_MULTIPLIER: f32 = 1.5;
+/// Vanilla/Pumpkin default `abilities.walk_speed` (also the player base
+/// `MOVEMENT_SPEED` attribute and the client FOV denominator).
+pub const PLAYER_BASE_WALK_SPEED: f32 = 0.1;
+
+/// Computes the `abilities.walk_speed` value to send to the client for a walk multiplier.
+///
+/// The vanilla client FOV factor is `(MOVEMENT_SPEED / abilities.walk_speed + 1) / 2`.
+/// Setting `walk_speed` to `0.1 * multiplier` cancels the plugin's own FOV distortion
+/// while leaving other sources (Speed/Slowness effects) relative to vanilla. When
+/// `fov_effect` is enabled, `walk_speed` stays at `0.1`, producing the speed-relative
+/// client FOV effect `(multiplier + 1) / 2`.
+pub fn walk_ability_speed(multiplier: f32, fov_effect: bool) -> f32 {
+    if fov_effect {
+        PLAYER_BASE_WALK_SPEED
+    } else {
+        PLAYER_BASE_WALK_SPEED * multiplier
+    }
+}
 
 /// Ambient multipliers applied by Pumpkin after `MINING_EFFICIENCY`.
 /// Must mirror `Player::get_mining_speed` in pumpkin-core.
@@ -406,6 +424,41 @@ mod tests {
         let modifier = SpeedType::mining_modifier_for_base_speed(recovered_base, multiplier);
         let final_speed = (recovered_base + modifier.amount) * ambient;
         assert_close(final_speed, f64::from(measured) * f64::from(multiplier));
+    }
+
+    #[test]
+    fn walk_fov_toggle_cancels_or_keeps_speed_relative_client_fov() {
+        // Vanilla client: fov_factor = (MOVEMENT_SPEED / walk_ability_speed + 1) / 2.
+        let client_fov = |movement_speed: f32, walk_speed: f32| {
+            (f64::from(movement_speed) / f64::from(walk_speed) + 1.0) / 2.0
+        };
+
+        for multiplier in [0.5_f32, 1.0, 2.0, 5.0] {
+            let movement_speed = PLAYER_BASE_WALK_SPEED * multiplier;
+
+            // Default: no plugin-induced FOV distortion.
+            let no_fov_walk = walk_ability_speed(multiplier, false);
+            assert_close(f64::from(no_fov_walk), f64::from(movement_speed));
+            assert_close(client_fov(movement_speed, no_fov_walk), 1.0);
+
+            // Enabled: vanilla speed-relative FOV = (multiplier + 1) / 2.
+            let fov_walk = walk_ability_speed(multiplier, true);
+            assert_close(f64::from(fov_walk), f64::from(PLAYER_BASE_WALK_SPEED));
+            assert_close(
+                client_fov(movement_speed, fov_walk),
+                (f64::from(multiplier) + 1.0) / 2.0,
+            );
+        }
+
+        // Reset (1.0x) always restores vanilla abilities.walk_speed.
+        assert_close(
+            f64::from(walk_ability_speed(1.0, false)),
+            f64::from(PLAYER_BASE_WALK_SPEED),
+        );
+        assert_close(
+            f64::from(walk_ability_speed(1.0, true)),
+            f64::from(PLAYER_BASE_WALK_SPEED),
+        );
     }
 
     #[test]

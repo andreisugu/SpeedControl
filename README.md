@@ -57,7 +57,7 @@ By default, administrative command roots require Minecraft **Op Level 2** (or ma
 | Type | Host lever | Mapping and limits | Effective on |
 | :--- | :--- | :--- | :--- |
 | **Fly** | `PlayerAbilities.fly_speed` | `raw = 0.05 × multiplier` (vanilla default `0.05`) | Java creative flight |
-| **Walk** | `MOVEMENT_SPEED` attribute, id `speedcontrol:walk` | `multiply_total` with delta `multiplier - 1.0`; player base `0.1`, so value is exactly `0.1 × multiplier`. Leaves `abilities.walk_speed` untouched. | Java (and any synced attribute consumer) |
+| **Walk** | `MOVEMENT_SPEED` attribute, id `speedcontrol:walk` | `multiply_total` with delta `multiplier - 1.0`; player base `0.1`, so value is exactly `0.1 × multiplier`. The vanilla client FOV factor is `(MOVEMENT_SPEED / abilities.walk_speed + 1) / 2`; by default `abilities.walk_speed` is synced to `0.1 × multiplier` to cancel the plugin's own FOV distortion while keeping vanilla Speed/Slowness FOV behavior relative. Set `walk_fov_effect: true` to keep `abilities.walk_speed = 0.1`, enabling the client's speed-relative FOV effect `(multiplier + 1) / 2`. | Java (and any synced attribute consumer) |
 | **Sneak** | `SNEAKING_SPEED` attribute, id `speedcontrol:sneak` | `add` with delta `0.3 × (multiplier - 1.0)`; base `0.3`, max `1.0`, so exact linear `0.3 × multiplier` up to `3.33x`. | Java client only (Bedrock does not receive this attribute) |
 | **Swim** | `WATER_MOVEMENT_EFFICIENCY` attribute, id `speedcontrol:swim` | `add` with value `clamp((multiplier - 1.0) × 2.0, 0, 1)`; maps supported `1.0x`–`1.5x` onto efficiency `0.0`–`1.0`. | Java client only; water physics are nonlinear and saturate near `1.5x` |
 | **Mining** | `MINING_EFFICIENCY` attribute, id `speedcontrol:mining` | Recalibrated on every block dig start: measures the player's base mining speed with our modifier removed, normalizes out Haste/Conduit Power, Mining Fatigue, and the airborne penalty, then adds `base_speed × (multiplier - 1.0)`. The resulting speed is exactly `multiplier ×` normal for any correct tool, accounting for tool tier, Efficiency enchantment, and effects. Bare hands and non-harvest tools are unchanged because Pumpkin (matching vanilla) only applies `MINING_EFFICIENCY` when held-item base tool speed is `> 1.0`. Requires `multiplier >= 1.0`. | Java and Bedrock (server-validated block breaking) |
@@ -73,22 +73,25 @@ Modifiers are added/replaced/removed only by the plugin's own namespaced ids (`s
 
 On startup, the plugin creates its data folder (`plugins/SpeedControl`) and generates:
 
-1. **`config.json`** (version 2; version 1 files are migrated automatically with new fields set to their defaults):
+1. **`config.json`** (version 3; version 1 and 2 files are migrated automatically with new fields set to their defaults):
    ```json
    {
-     "version": 2,
+     "version": 3,
      "max_fly_speed_multiplier": 10.0,
      "max_walk_speed_multiplier": 10.0,
      "max_swim_speed_multiplier": 1.5,
      "max_sneak_speed_multiplier": 3.33,
      "max_mount_speed_multiplier": 10.0,
      "max_mining_speed_multiplier": 10.0,
-     "mining_reference_speed": 8.0
+     "mining_reference_speed": 8.0,
+     "walk_fov_effect": false
    }
    ```
 2. **`schema.json`**: An auto-generated JSON Schema derived from the Rust structure, offering autocomplete validation inside modern JSON editors (like VS Code).
 
 If configuration parameters fail validation (e.g., negative caps, non-finite values, or values exceeding the allowed `0.0 < cap <= 100.0` boundary), the loader logs the error and gracefully applies safe defaults to keep the server stable. Per-type representability limits (e.g., sneaking `<= 3.33x`, swimming `1.0x`–`1.5x`, mining `>= 1.0x`) are enforced by the command executor before anything is applied.
+
+`walk_fov_effect` toggles the client's screen FOV effect for walking speed. When `false` (default), SpeedControl cancels the plugin's own FOV distortion so faster walking does not zoom/warp the view. When `true`, `abilities.walk_speed` stays at the vanilla `0.1`, giving the client's speed-relative FOV change `(multiplier + 1) / 2`. Reloading config with `/speed reload` updates online players immediately; `/speed info` shows the current setting.
 
 `mining_reference_speed` is the fallback mining speed used for the initial modifier and validation limits before the first block dig; once a player starts mining, the bonus is recalibrated against that block and held tool. The default is `8.0` (diamond-pickaxe baseline). The add-only `MINING_EFFICIENCY` attribute cannot slow mining, and bare-hand/non-harvest mining is unaffected because Pumpkin only adds the attribute when the tool's base speed for the block is above `1.0`.
 
