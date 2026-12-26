@@ -1,0 +1,50 @@
+name: Sync Storefront Docs
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "scripts/smoke-test.sh"
+      - "scripts/generate-storefronts.sh"
+      - "MARKETPLACE.md"
+      - "WORKFLOW.md"
+      - "README.md"
+      - ".github/workflows/storefront-sync.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: storefront-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync Generated Version Blocks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Regenerate generated blocks
+        run: ./scripts/generate-storefronts.sh
+
+      - name: Commit updated generated blocks
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- MARKETPLACE.md WORKFLOW.md README.md; then
+            echo "Generated version blocks are already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add MARKETPLACE.md WORKFLOW.md README.md
+          git commit -m "docs: sync generated version blocks"
+          git push origin HEAD:main

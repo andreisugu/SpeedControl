@@ -6,7 +6,12 @@
 
 [![CI](https://github.com/andreisugu/SpeedControl/actions/workflows/ci.yml/badge.svg)](https://github.com/andreisugu/SpeedControl/actions/workflows/ci.yml)
 [![Language](https://img.shields.io/badge/Language-Rust-orange.svg)](https://www.rust-lang.org/)
-[![Target](https://img.shields.io/badge/Target-WASM%20(WASI%200.3)-blue.svg)](https://wasi.dev/)
+<!-- BEGIN GENERATED: badges -->
+[![Target](https://img.shields.io/badge/Target-wasm32--wasip3-blue.svg)](https://wasi.dev/)
+[![Pumpkin Host](https://img.shields.io/badge/Pumpkin-0.3.1%2B26.4.1--26.70-f97316.svg)](https://pumpkinmc.org/)
+[![Plugin API](https://img.shields.io/badge/Plugin_API-0.3.0%2B26.4--26.70-ea580c.svg)](https://docs.pumpkinmc.org/plugin-dev/introduction)
+[![Rust](https://img.shields.io/badge/Rust_2024-1.100.1-000000.svg?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+<!-- END GENERATED: badges -->
 [![Security](https://img.shields.io/badge/Security-cargo--audit%20%2F%20deny-green.svg)](https://github.com/rustsec/rustsec)
 [![License](https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-lightgrey.svg)](#license)
 [![Discord](https://img.shields.io/badge/Discord-Join_the_community-5865F2?logo=discord&logoColor=white)](https://discord.gg/hMpK3QpXKn)
@@ -14,6 +19,10 @@
 `SpeedControl` is a high-performance, enterprise-grade WebAssembly (WASM) plugin written in Rust for the [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) Minecraft server. It offers server administrators fine-grained control over player movement speeds with persistent databases, configurable safety boundaries, auto-generated JSON schemas, structured telemetry, and zero-cost feature flags.
 
 > **Maintainers:** the canonical text for the Pumpkin marketplace listing is maintained in [MARKETPLACE.md](MARKETPLACE.md). The release workflow syncs it to the Market listing automatically on each `v*` tag.
+
+<!-- BEGIN GENERATED: versions -->
+**Current build:** SpeedControl `0.2.2` · plugin API `pumpkin-plugin-api 0.3.0+26.4-26.70` · Rust `1.100.1` (edition `2024`) · target `wasm32-wasip3` · verified Pumpkin host `0.3.1+26.4.1-26.70` (Minecraft `26.4.1` Java / `1.26.70` Bedrock)
+<!-- END GENERATED: versions -->
 
 ---
 
@@ -26,7 +35,7 @@
 - **🔒 Enterprise Security & Auditing:** Audits dependencies via `cargo-deny` and `cargo-audit` to prevent license leaks (GPL copyleft block) and insecure crates.
 - **⚡ Zero-Cost Cargo Feature Flags:** Selectively compile debug logs and experimental subcommands using Rust features, keeping production binaries lightweight.
 - **🤖 Modern CI/CD Workflow:** Automatically compiles, formats, and executes unit tests natively across Linux & Windows on every pull request, and publishes production artifacts to GitHub Releases on version tags (`v*`).
-- **🔭 Upstream Watch:** A daily scheduled workflow opens labeled issues when Pumpkin bumps the `pumpkin:plugin` WIT API (`upstream-plugin-api`) or publishes a new host release (`upstream-release`) worth smoke-testing.
+- **🔭 Upstream Watch:** A daily scheduled workflow opens labeled issues when `pumpkin-plugin-api` publishes a new full crates.io release (`upstream-release` + `upstream:pumpkin-api`) or PumpkinMC publishes a new host release (`upstream-release` + `upstream:pumpkin`) worth smoke-testing.
 - **🛒 Automatic Pumpkin Market Publishing:** On `v*` tag releases, CI uploads the verified WASM, release notes, and synced `MARKETPLACE.md` description to the Market listing via the release-scoped `PUMPKIN_MARKET_TOKEN` Actions secret.
 
 ---
@@ -162,10 +171,11 @@ Local coordination scripts are provided for both Windows (PowerShell) and Linux/
 The business logic, attribute/multiplier mapping, persistence, and configuration parsers are fully testable on standard native host architectures.
 - **Testing coverage:** Native unit tests cover the pure attribute-modifier math and representability validation (`speed_type.rs`), backward-compatible legacy JSON deserialization, persistence accessors, and an in-memory `SpeedStore` implementation (`persistence.rs`), plus configuration validation, migration, and schema generation (`config.rs`).
 - **No Host Imports in Tests:** The `SpeedStore` trait allows tests to exercise persistence logic without touching filesystems or calling Pumpkin's WASM host imports.
-- **Real Host Smoke Test:** `scripts/smoke-test.sh target/wasm32-wasip3/release/SpeedControl.wasm` boots a pinned real Pumpkin release with the built plugin and verifies that it loads and generates its config/schema. CI runs this for build and release artifacts so native tests cannot hide a WASI linker mismatch.
+- **Real Host Smoke Test:** `scripts/smoke-test.sh` boots a pinned real Pumpkin release on an isolated loopback ephemeral port (Bedrock/LAN/telemetry disabled), verifies plugin load, legacy config migration, config/schema generation, and executes live `/speed reload`. CI runs this for build and release artifacts so native tests cannot hide a WASI linker mismatch.
+- **Repo Guards:** `scripts/check-repo.sh`, `scripts/generate-storefronts.sh --check`, upstream watcher unit tests, and `shellcheck scripts/*.sh` all run in CI.
 - Run tests natively on your development machine:
   ```bash
-  cargo test --target <your-native-host-triple> --all-features
+  cargo test --target <your-native-host-triple> --all-features --locked
   ```
 
 ---
