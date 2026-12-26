@@ -2,9 +2,14 @@ name: Upstream Pumpkin Watch
 
 on:
   schedule:
-    # Daily check for plugin API bumps and new Pumpkin releases.
+    # Daily check for full Pumpkin plugin API and host releases.
     - cron: '17 13 * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (log findings without opening issues)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,13 +17,24 @@ permissions:
 
 jobs:
   check:
-    name: Check Pumpkin Plugin API & Releases
+    name: Check Pumpkin Plugin API & Host Releases
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Check upstream plugin API and releases
+      - name: Run upstream watcher unit tests
+        run: python3 -B -m unittest discover -s scripts -p 'test_check_upstream.py' -v
+
+      - name: Check upstream plugin API and host full releases
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 scripts/check-upstream.py
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            python3 -B scripts/check-upstream.py --dry-run
+          else
+            python3 -B scripts/check-upstream.py
+          fi

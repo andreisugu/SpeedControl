@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Smoke-test a built SpeedControl plugin against a real, pinned Pumpkin release.
 #
+# Boots an isolated loopback-only Pumpkin server on a free ephemeral port, verifies
+# the plugin loads and generates config/schema, then exercises the live `/speed reload`
+# console command. The downloaded release binary is verified against checksums.sha256.
+#
 # Usage:
 #   scripts/smoke-test.sh [path/to/SpeedControl.wasm]
 #
@@ -12,11 +16,20 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WASM_PATH="${1:-$ROOT_DIR/target/wasm32-wasip3/release/SpeedControl.wasm}"
+DEFAULT_WASM_TARGET="$(sed -nE 's/^targets[[:space:]]*=[[:space:]]*\["([^"]+)".*/\1/p' "$ROOT_DIR/rust-toolchain.toml" | head -n 1)"
+: "${DEFAULT_WASM_TARGET:?failed to read target from rust-toolchain.toml}"
+WASM_PATH="${1:-$ROOT_DIR/target/$DEFAULT_WASM_TARGET/release/SpeedControl.wasm}"
 PUMPKIN_VERSION="${PUMPKIN_VERSION:-0.3.1+26.4.1-26.70}"
 PUMPKIN_ASSET="${PUMPKIN_ASSET:-pumpkin-X64-Linux}"
 CACHE_DIR="${PUMPKIN_CACHE_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/pumpkin-smoke-cache}"
 PUMPKIN_BIN="${PUMPKIN_BIN:-$CACHE_DIR/${PUMPKIN_VERSION}-${PUMPKIN_ASSET}}"
+
+for cmd in curl python3 script; do
+    command -v "$cmd" >/dev/null 2>&1 || {
+        echo "error: required tool missing: $cmd" >&2
+        exit 1
+    }
+done
 
 sha256_file() {
     if command -v sha256sum >/dev/null 2>&1; then
@@ -29,14 +42,19 @@ sha256_file() {
     fi
 }
 
-strip_ansi() {
-    sed -E "s/$(printf '\033')\\[[0-9;]*[mK]//g"
+free_tcp_port() {
+    python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'
 }
 
-if [[ ! -f "$WASM_PATH" ]]; then
-    echo "error: plugin WASM not found: $WASM_PATH" >&2
+strip_ansi_file() {
+    LC_ALL=C sed -e 's/\x1B\[[0-9;]*[A-Za-z]//g' -e 's/\r$//' "$1" > "$2"
+}
+
+if [[ ! -s "$WASM_PATH" ]]; then
+    echo "error: plugin WASM not found or empty: $WASM_PATH" >&2
     exit 1
 fi
+WASM_PATH="$(cd "$(dirname "$WASM_PATH")" && pwd)/$(basename "$WASM_PATH")"
 
 if [[ ! -x "$PUMPKIN_BIN" ]]; then
     mkdir -p "$(dirname "$PUMPKIN_BIN")"
@@ -44,7 +62,7 @@ if [[ ! -x "$PUMPKIN_BIN" ]]; then
     base_url="https://github.com/Pumpkin-MC/Pumpkin/releases/download/${encoded_version}"
     checksums_file="${PUMPKIN_BIN}.checksums.sha256"
 
-    if [[ ! -f "$checksums_file" ]]; then
+    if [[ ! -s "$checksums_file" ]]; then
         echo "Fetching checksums for Pumpkin $PUMPKIN_VERSION..."
         curl -fsSL --retry 3 "$base_url/checksums.sha256" -o "$checksums_file"
     fi
@@ -68,10 +86,21 @@ if [[ ! -x "$PUMPKIN_BIN" ]]; then
     fi
     mv "$tmp_bin" "$PUMPKIN_BIN"
 fi
+PUMPKIN_BIN="$(cd "$(dirname "$PUMPKIN_BIN")" && pwd)/$(basename "$PUMPKIN_BIN")"
 
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/speedcontrol-smoke.XXXXXX")"
+server_dir="$work_dir/server"
+raw_log="$work_dir/server.raw.log"
+clean_log="$work_dir/server.log"
+fifo="$work_dir/console.fifo"
 server_pid=""
+console_open=false
+
+# shellcheck disable=SC2329 # invoked indirectly by trap
 cleanup() {
+    if [[ "$console_open" == true ]]; then
+        exec 9>&- 2>/dev/null || true
+    fi
     if [[ -n "$server_pid" ]] && kill -0 "$server_pid" 2>/dev/null; then
         kill -TERM "$server_pid" 2>/dev/null || true
         for _ in $(seq 1 40); do
@@ -85,42 +114,151 @@ cleanup() {
     fi
     rm -rf "$work_dir"
 }
-trap cleanup EXIT
+trap cleanup EXIT INT TERM
 
-mkdir -p "$work_dir/plugins"
-cp "$WASM_PATH" "$work_dir/plugins/SpeedControl.wasm"
-# Pumpkin 0.3.1+ pre-approves plugin permissions via configuration; the legacy
-# plugins/permission_cache.json file is no longer consulted.
-cat > "$work_dir/pumpkin.toml" <<'EOF'
+wait_log() {
+    local desc="$1"
+    local needle="$2"
+    local timeout_s="${3:-45}"
+    for _ in $(seq 1 $((timeout_s * 5))); do
+        strip_ansi_file "$raw_log" "$clean_log"
+        if grep -qF -- "$needle" "$clean_log" 2>/dev/null; then
+            echo "  ok: $desc"
+            return 0
+        fi
+        if grep -qE 'Failed to load plugin|Permission denied for plugin' "$clean_log" 2>/dev/null; then
+            echo "FAIL: plugin failed to load or was denied permissions" >&2
+            tail -n 80 "$clean_log" >&2
+            exit 1
+        fi
+        if ! kill -0 "$server_pid" 2>/dev/null; then
+            break
+        fi
+        sleep 0.2
+    done
+    strip_ansi_file "$raw_log" "$clean_log"
+    echo "FAIL: timed out waiting for '$needle' ($desc)" >&2
+    tail -n 80 "$clean_log" >&2
+    exit 1
+}
+
+mkdir -p "$server_dir/plugins"
+cp "$WASM_PATH" "$server_dir/plugins/SpeedControl.wasm"
+JAVA_PORT="$(free_tcp_port)"
+
+# Seed a legacy v2 config so the real host load also verifies config migration to v3.
+mkdir -p "$server_dir/plugins/data/SpeedControl"
+cat > "$server_dir/plugins/data/SpeedControl/config.json" <<'JSON'
+{
+  "version": 2,
+  "max_fly_speed_multiplier": 7.5,
+  "max_walk_speed_multiplier": 4.0,
+  "max_swim_speed_multiplier": 1.5,
+  "max_sneak_speed_multiplier": 3.33,
+  "max_mount_speed_multiplier": 10.0,
+  "max_mining_speed_multiplier": 10.0,
+  "mining_reference_speed": 8.0
+}
+JSON
+
+# Loopback-only, free ephemeral port, Bedrock/LAN/telemetry disabled; pre-approve
+# SpeedControl's exact permissions via Pumpkin 0.3.1+ configuration.
+cat > "$server_dir/pumpkin.toml" <<TOML
+[networking.java]
+enabled = true
+address = "127.0.0.1:${JAVA_PORT}"
+online_mode = false
+
+[networking.bedrock]
+enabled = false
+
+[networking.query]
+enabled = false
+
+[networking.management]
+enabled = false
+
+[networking.lan_broadcast]
+enabled = false
+
+[plugins]
+enabled = true
+ask_permission_confirmation = false
+allow_unsigned = true
+
 [plugins.overrides.SpeedControl]
 allowed_permissions = ["fs.read.data", "fs.write.data"]
-EOF
 
-echo "Starting Pumpkin $PUMPKIN_VERSION to load SpeedControl..."
-(cd "$work_dir" && exec "$PUMPKIN_BIN") > "$work_dir/server.log" 2>&1 < /dev/null &
+[update_checker]
+enabled = false
+
+[telemetry]
+enabled = false
+TOML
+
+mkfifo "$fifo"
+exec 9<>"$fifo"
+console_open=true
+: > "$raw_log"
+
+echo "Starting Pumpkin $PUMPKIN_VERSION on 127.0.0.1:${JAVA_PORT}..."
+(
+    cd "$server_dir"
+    exec script -qec "$PUMPKIN_BIN" /dev/null
+) <"$fifo" >"$raw_log" 2>&1 &
 server_pid=$!
 
-loaded=false
-for _ in $(seq 1 120); do
-    if grep -aq "Failed to load plugin" "$work_dir/server.log"; then
-        break
-    fi
-    if grep -aq "Loaded SpeedControl" "$work_dir/server.log"; then
-        loaded=true
-        break
-    fi
-    if ! kill -0 "$server_pid" 2>/dev/null; then
-        break
-    fi
-    sleep 0.25
-done
+wait_log "Pumpkin server reached console" "Server is now running" 60
+wait_log "SpeedControl loaded" "Loaded SpeedControl" 15
 
-if [[ "$loaded" == true && -f "$work_dir/plugins/data/SpeedControl/config.json" && -f "$work_dir/plugins/data/SpeedControl/schema.json" ]]; then
-    echo "PASS: SpeedControl loaded on Pumpkin $PUMPKIN_VERSION"
-    strip_ansi < "$work_dir/server.log" | grep -aE "Found cached permission decision|Loaded SpeedControl|Failed to load plugin" || true
-    exit 0
+config_path="$server_dir/plugins/data/SpeedControl/config.json"
+schema_path="$server_dir/plugins/data/SpeedControl/schema.json"
+if [[ ! -s "$config_path" || ! -s "$schema_path" ]]; then
+    echo "FAIL: SpeedControl did not generate config.json and schema.json" >&2
+    exit 1
 fi
 
-echo "FAIL: SpeedControl did not load on Pumpkin $PUMPKIN_VERSION" >&2
-strip_ansi < "$work_dir/server.log" | tail -100 >&2 || true
-exit 1
+python3 - "$config_path" "$schema_path" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as config_file:
+    config = json.load(config_file)
+assert config.get("version") == 3, f"unexpected config version: {config.get('version')}"
+assert config.get("max_fly_speed_multiplier") == 7.5, "legacy max_fly_speed_multiplier was not preserved"
+assert config.get("max_walk_speed_multiplier") == 4.0, "legacy max_walk_speed_multiplier was not preserved"
+assert config.get("walk_fov_effect") is False, f"unexpected walk_fov_effect default: {config.get('walk_fov_effect')}"
+
+with open(sys.argv[2], encoding="utf-8") as schema_file:
+    schema = json.load(schema_file)
+assert isinstance(schema, dict) and schema, "generated schema.json is empty"
+PY
+echo "  ok: legacy config.json migrated to v3 and schema.json generated and valid"
+
+printf '/speed reload\n' >&9
+wait_log "SpeedControl /speed reload command executed" "Plugin configuration reloaded successfully." 15
+wait_log "SpeedControl config reload logged" "Plugin configuration hot-reloaded by administrator" 15
+
+printf 'stop\n' >&9 || true
+exec 9>&-
+console_open=false
+for _ in $(seq 1 100); do
+    kill -0 "$server_pid" 2>/dev/null || break
+    sleep 0.2
+done
+if kill -0 "$server_pid" 2>/dev/null; then
+    kill -TERM "$server_pid" 2>/dev/null || true
+    sleep 1
+    kill -KILL "$server_pid" 2>/dev/null || true
+fi
+wait "$server_pid" 2>/dev/null || true
+server_pid=""
+
+strip_ansi_file "$raw_log" "$clean_log"
+if grep -qE 'Failed to load plugin|Permission denied for plugin' "$clean_log"; then
+    echo "FAIL: plugin load error detected" >&2
+    tail -n 80 "$clean_log" >&2
+    exit 1
+fi
+
+echo "PASS: SpeedControl loaded, generated config/schema, and executed /speed reload on Pumpkin $PUMPKIN_VERSION"

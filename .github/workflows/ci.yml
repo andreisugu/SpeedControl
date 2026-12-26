@@ -7,36 +7,89 @@ on:
       - 'v*'
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.1"
+  WASM_TARGET: wasm32-wasip3
 
 jobs:
+  repo:
+    name: Repo & Documentation Guards
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Repo Self-Check
+        run: ./scripts/check-repo.sh
+
+      - name: Generated Version Blocks Check
+        run: ./scripts/generate-storefronts.sh --check
+
+      - name: Upstream Watcher Unit Tests
+        run: python3 -B -m unittest discover -s scripts -p 'test_check_upstream.py' -v
+
+  shell:
+    name: Shell Scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install shellcheck
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends shellcheck
+          shellcheck --version
+
+      - name: shellcheck scripts/*.sh
+        run: shellcheck scripts/*.sh
+
   check:
     name: Lint, Format & Security Audits
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       checks: write
       security-events: write
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-          targets: wasm32-wasip3
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }} and ${{ env.WASM_TARGET }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+          rustup target add "$WASM_TARGET" --toolchain "$RUST_TOOLCHAIN"
+          cargo --version
+
+      - name: Verify rust-toolchain.toml matches the CI pin
+        run: |
+          set -euo pipefail
+          grep -Fq "channel = \"$RUST_TOOLCHAIN\"" rust-toolchain.toml
+          grep -Fq "\"$WASM_TARGET\"" rust-toolchain.toml
 
       - name: Check Formatting
         run: cargo fmt --all -- --check
 
       - name: Clippy Lint Checks
-        run: cargo clippy --all-targets --all-features -- -D warnings
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
 
       - name: Cargo Deny Check
-        uses: EmbarkStudios/cargo-deny-action@v2
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         env:
           # The action container's Rust toolchain predates the wasm32-wasip3 target;
           # cargo metadata would fail resolving .cargo/config.toml's build.target.
@@ -46,14 +99,15 @@ jobs:
           arguments: --all-features
 
       - name: Cargo Audit Check
-        uses: rustsec/audit-check@v2
+        uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
   test:
     name: Native Unit Tests
-    needs: check
+    needs: [repo, shell, check]
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -61,69 +115,90 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-wasip3
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup target add "$WASM_TARGET" --toolchain "$RUST_TOOLCHAIN"
+          cargo --version
 
       - name: Run Tests (No Features)
-        run: cargo test --no-default-features --target ${{ matrix.target }}
+        run: cargo test --no-default-features --target ${{ matrix.target }} --locked
 
       - name: Run Tests (All Features)
-        run: cargo test --all-features --target ${{ matrix.target }}
+        run: cargo test --all-features --target ${{ matrix.target }} --locked
 
   build:
     name: WebAssembly Compilation
-    needs: check
+    needs: [repo, shell, check]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-wasip3
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }} and ${{ env.WASM_TARGET }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup target add "$WASM_TARGET" --toolchain "$RUST_TOOLCHAIN"
+          cargo --version
 
       - name: Build WASM Component (Release)
-        run: cargo build --release --target wasm32-wasip3
+        run: cargo build --release --locked --target "$WASM_TARGET"
 
       - name: Smoke Test Plugin Against Pumpkin
-        run: scripts/smoke-test.sh target/wasm32-wasip3/release/SpeedControl.wasm
+        run: scripts/smoke-test.sh "target/$WASM_TARGET/release/SpeedControl.wasm"
 
   release:
     name: Build & Release Artifacts
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [test, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: write
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # tags needed for release notes / compare link
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-wasip3
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }} and ${{ env.WASM_TARGET }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup target add "$WASM_TARGET" --toolchain "$RUST_TOOLCHAIN"
+          cargo --version
+
+      - name: Verify rust-toolchain.toml matches the CI pin
+        run: |
+          set -euo pipefail
+          grep -Fq "channel = \"$RUST_TOOLCHAIN\"" rust-toolchain.toml
+          grep -Fq "\"$WASM_TARGET\"" rust-toolchain.toml
 
       - name: Build WASM Component (Release)
-        run: cargo build --release --target wasm32-wasip3
+        run: cargo build --release --locked --target "$WASM_TARGET"
 
       - name: Smoke Test Plugin Against Pumpkin
-        run: scripts/smoke-test.sh target/wasm32-wasip3/release/SpeedControl.wasm
+        run: scripts/smoke-test.sh "target/$WASM_TARGET/release/SpeedControl.wasm"
 
       - name: Prepare Release Metadata
         id: release_metadata
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
+          cargo_version="$(sed -nE 's/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)"
+          if [[ "$cargo_version" != "$version" ]]; then
+            echo "::error::Tag v${version} does not match Cargo.toml version ${cargo_version}"
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           previous_tag="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
           notes="$RUNNER_TEMP/release-notes.md"
@@ -159,7 +234,7 @@ jobs:
 
       - name: Generate permission_cache.json
         run: |
-          WASM_PATH="target/wasm32-wasip3/release/SpeedControl.wasm"
+          WASM_PATH="target/$WASM_TARGET/release/SpeedControl.wasm"
           HASH=$(sha256sum "$WASM_PATH" | cut -d ' ' -f 1)
           echo "Generated hash: $HASH"
           cat <<EOF > permission_cache.json
@@ -177,21 +252,21 @@ jobs:
           EOF
 
       - name: Upload Release Assets
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0
         with:
           body_path: ${{ steps.release_metadata.outputs.notes }}
           files: |
-            target/wasm32-wasip3/release/SpeedControl.wasm
+            target/${{ env.WASM_TARGET }}/release/SpeedControl.wasm
             permission_cache.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish to Pumpkin Market
-        uses: damienmillet/pumpkinmc-market-action@0b01dcc9def544800faa0cb864083f31b8b132a7
+        uses: damienmillet/pumpkinmc-market-action@0b01dcc9def544800faa0cb864083f31b8b132a7 # v1.1.0
         with:
           plugin-id: 8Rpj0azr
           version: ${{ steps.release_metadata.outputs.version }}
-          wasm-file: target/wasm32-wasip3/release/SpeedControl.wasm
+          wasm-file: target/${{ env.WASM_TARGET }}/release/SpeedControl.wasm
           track: stable
           release-notes-file: ${{ steps.release_metadata.outputs.notes }}
           metadata-file: market-metadata.json
@@ -202,25 +277,28 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [test, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # required to push tags back to git
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-wasip3
+      - name: Install Rust ${{ env.RUST_TOOLCHAIN }} and ${{ env.WASM_TARGET }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup target add "$WASM_TARGET" --toolchain "$RUST_TOOLCHAIN"
+          cargo --version
 
       - name: Build WASM Component (Release)
-        run: cargo build --release --target wasm32-wasip3
+        run: cargo build --release --locked --target "$WASM_TARGET"
 
       - name: Generate permission_cache.json
         run: |
-          WASM_PATH="target/wasm32-wasip3/release/SpeedControl.wasm"
+          WASM_PATH="target/$WASM_TARGET/release/SpeedControl.wasm"
           HASH=$(sha256sum "$WASM_PATH" | cut -d ' ' -f 1)
           echo "Generated hash: $HASH"
           cat <<EOF > permission_cache.json
@@ -245,14 +323,14 @@ jobs:
           git push -f origin nightly
 
       - name: Upload Nightly Release Assets
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0
         with:
           tag_name: nightly
           name: "Nightly Build"
           body: "Automatic nightly pre-release compiled from the latest commit on main. Commit: ${{ github.sha }}."
           prerelease: true
           files: |
-            target/wasm32-wasip3/release/SpeedControl.wasm
+            target/${{ env.WASM_TARGET }}/release/SpeedControl.wasm
             permission_cache.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
