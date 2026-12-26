@@ -215,7 +215,8 @@ dependencies = [
 [[package]]
 name = "pumpkin-plugin-api"
 version = "0.3.0+26.4-26.70"
-source = "git+https://github.com/Pumpkin-MC/Pumpkin#5eba7783a75b4c3fd8d9fe2b2e5c023897907edc"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "661725d02a15d391edf2eca13ceacd561cf2801cd1c674913a76b8ed4ffa87d2"
 dependencies = [
  "postcard",
  "serde_json",
