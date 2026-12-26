@@ -9,12 +9,19 @@ This guide documents the development, compilation, and troubleshooting workflow 
 A unified build and deployment script `build.ps1` is provided in the project root to automate cleaning, compiling, deploying, and pre-approving permissions.
 
 ### Prerequisites
-Ensure the `wasm32-wasip3` target is installed:
+<!-- BEGIN GENERATED: toolchain -->
+Ensure the pinned Rust toolchain (`1.100.1`), `rustfmt`, `clippy`, and target `wasm32-wasip3` are installed:
 ```bash
-rustup target add wasm32-wasip3
+rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+rustup target add wasm32-wasip3 --toolchain 1.100.1
 ```
+<!-- END GENERATED: toolchain -->
 
-> **Important:** SpeedControl targets `wasm32-wasip3`. Components built for `wasm32-wasip2` with current Rust toolchains import newer `wasi:io/poll@0.2.x` versions than Pumpkin 0.3.x's Wasmtime linker provides, causing `Plugin was built against a different iteration of the API` errors at startup. `scripts/smoke-test.sh` verifies the built WASM against a real pinned Pumpkin release (currently `0.3.1+26.4.1-26.70`).
+<!-- BEGIN GENERATED: pins -->
+> **Current pins:** Rust `1.100.1` · target `wasm32-wasip3` · plugin API `0.3.0+26.4-26.70` · verified Pumpkin host `0.3.1+26.4.1-26.70` (Minecraft `26.4.1` Java / `1.26.70` Bedrock).
+<!-- END GENERATED: pins -->
+
+> **Important:** SpeedControl targets the pinned WASI preview 3 target above. Components built for `wasm32-wasip2` with current Rust toolchains import newer `wasi:io/poll@0.2.x` versions than Pumpkin 0.3.x's Wasmtime linker provides, causing `Plugin was built against a different iteration of the API` errors at startup. `scripts/smoke-test.sh` verifies the built WASM against the real pinned Pumpkin release above.
 
 ### Standard Build & Deploy (Release)
 To compile a release build, deploy it to the Minecraft server's plugins directory, and pre-approve permissions:
@@ -94,7 +101,7 @@ Pumpkin will also save approvals under `plugins/permission_cache/loaded/<sha256>
 
 Pushing a `v*` tag runs the release job in `.github/workflows/ci.yml`:
 
-1. Builds the `wasm32-wasip3` plugin and runs the real Pumpkin host smoke test.
+1. Builds the plugin for the pinned WASM target and runs the real Pumpkin host smoke test.
 2. Generates release notes from commits since the previous tag and a Market metadata file from `MARKETPLACE.md` (stripping the maintainer-only callout).
 3. Uploads `SpeedControl.wasm` and `permission_cache.json` to the GitHub release.
 4. Publishes the WASM, version, and release notes to Pumpkin Market listing `8Rpj0azr` via the pinned `damienmillet/pumpkinmc-market-action` action, then syncs the en-US listing description from `MARKETPLACE.md`.
